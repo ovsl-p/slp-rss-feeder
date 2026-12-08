@@ -7,7 +7,7 @@ import { buildDigestImage } from "./digest-image.js";
 import { type Attachment, addReactions, type BotTarget, fetchReactions, type PostedMessage, postToDiscord } from "./discord.js";
 import { editionFor } from "./edition.js";
 import { favoriteSources, feedWeights, numberEmojis, reactedNumbers } from "./feedback.js";
-import { DISLIKE_PROMPT, type FormatInput, formatDigest, formatLinks, orderItems } from "./format.js";
+import { DISLIKE_PROMPT, type FormatInput, formatDigest, formatEmpty, formatLinks, orderItems } from "./format.js";
 import { ChatClient } from "./llm.js";
 import { MinifluxClient } from "./miniflux.js";
 import { loadFonts, renderPng } from "./render.js";
@@ -94,20 +94,22 @@ async function run(options: { dryRun: boolean; imageOut?: string }): Promise<voi
     const candidates = await db.candidates(lookbackStart);
     const selection = selectDigest(candidates, { ...config.digest, feedWeights: weights, wildcard: config.wildcard });
     const edition = editionFor(now);
+    const sourceName = (source: string) => config.sourceNames[source] ?? source;
     const formatInput: FormatInput = {
       title: DIGEST_TITLE,
       edition,
-      items: selection.items,
+      items: selection.items.map((item) => ({ ...item, source: sourceName(item.source) })),
       stats: selection.stats,
       topics: config.topics,
       minifluxBaseUrl: env.MINIFLUX_BASE_URL,
       feedback: feedbackOn,
-      favoriteSources: favoriteSources(feedbackStats),
+      favoriteSources: favoriteSources(feedbackStats).map(sourceName),
     };
 
-    // 画像を作れたら、画像と番号付きリンクを送る。作れなければ要約入りのテキストだけを送る
+    // 画像を作れたら、画像と番号付きリンクを送る。作れなければ要約入りのテキストだけを送る。
+    // 掲載する記事がなければ、画像は作らずに1行だけ送る
     let image: Attachment | undefined;
-    if (selection.items.length > 0 || options.dryRun) {
+    if (selection.items.length > 0) {
       try {
         const png = await renderPng(buildDigestImage(formatInput), await loadFonts(env.FONT_DIR));
         image = { filename: "digest.png", contentType: "image/png", data: png };
@@ -115,7 +117,8 @@ async function run(options: { dryRun: boolean; imageOut?: string }): Promise<voi
         log(`画像の生成に失敗したため、テキストだけを送ります: ${errorMessage(error)}`);
       }
     }
-    const message = image ? formatLinks(formatInput) : formatDigest(formatInput);
+    const message =
+      selection.items.length === 0 ? formatEmpty(formatInput) : image ? formatLinks(formatInput) : formatDigest(formatInput);
 
     if (options.dryRun) {
       console.log(`\n${message}\n`);
@@ -135,7 +138,7 @@ async function run(options: { dryRun: boolean; imageOut?: string }): Promise<voi
       log("検討した記事がないため送信しません");
       return;
     }
-    if (selection.items.length > 0 && !discord) {
+    if (!discord) {
       throw new Error("Discord の送り先がありません。DISCORD_WEBHOOK_URL か DISCORD_BOT_TOKEN と DISCORD_CHANNEL_ID を設定してください");
     }
     const ordered = orderItems(selection.items, config.topics);
@@ -147,16 +150,12 @@ async function run(options: { dryRun: boolean; imageOut?: string }): Promise<voi
     }));
     let posted: { main: PostedMessage; dislike: PostedMessage | null } | null = null;
     const digestId = await db.recordDigest(edition.name, handled, entries, async (): Promise<SentMessages | null> => {
-      if (selection.items.length === 0) {
-        log("掲載する記事がないため送信しません");
-        return null;
-      }
-      const main = await postToDiscord(discord!, message, image);
+      const main = await postToDiscord(discord, message, image);
       let dislike: PostedMessage | null = null;
-      if (feedbackOn) {
+      if (feedbackOn && entries.length > 0) {
         // ダイジェストは送れているので、ここで失敗しても記録は取り消さない
         try {
-          dislike = await postToDiscord(discord!, DISLIKE_PROMPT);
+          dislike = await postToDiscord(discord, DISLIKE_PROMPT);
         } catch (error) {
           log(`「いまいち」用のメッセージを送れませんでした: ${errorMessage(error)}`);
         }
@@ -168,7 +167,7 @@ async function run(options: { dryRun: boolean; imageOut?: string }): Promise<voi
 
     // 番号のリアクションを付けておき、押すだけで「良い／いまいち」を付けられるようにする
     const sent = posted as { main: PostedMessage; dislike: PostedMessage | null } | null;
-    if (feedbackOn && sent) {
+    if (feedbackOn && sent && entries.length > 0) {
       const emojis = numberEmojis(entries.length);
       try {
         await addReactions(bot, sent.main, emojis);

@@ -5,6 +5,14 @@
     { "id": "frontend", "label": "フロントエンド", "description": "TypeScript、Vue、Nuxt、Webの標準技術" },
     { "id": "music", "label": "電子音楽・機材", "description": "音楽制作、DJ、シンセサイザー、サンプラー、プラグイン" }
   ],
+  "sourceNames": {
+    "はてなブックマーク - 人気エントリー - テクノロジー": "はてブ テクノロジー",
+    "Amazon Web Services ブログ": "AWS ブログ",
+    "Recent Announcements": "AWS What's New",
+    "Hacker News: Front Page": "Hacker News",
+    "Latest entries for ableton.com": "Ableton",
+    "CDM Create Digital Music": "CDM"
+  },
   "digest": {
     "maxItems": 8,
     "minRelevance": 5,

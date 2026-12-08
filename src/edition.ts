@@ -49,8 +49,3 @@ export function nextDeliveryLabel(name: EditionName): string {
       return `明日 ${DELIVERY_TIME.朝刊} 朝刊`;
   }
 }
-
-/** トップ記事の見出しに添える言葉。例: 「今朝のトップ」 */
-export function topLabel(name: EditionName): string {
-  return { 朝刊: "今朝のトップ", 昼刊: "昼のトップ", 夕刊: "今夕のトップ" }[name];
-}
