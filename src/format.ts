@@ -133,7 +133,7 @@ export function formatLinks(input: FormatInput): string {
 }
 
 /**
- * 掲載する記事がなかったときの1行。例: 「**Oversleep Times 朝刊** · 72件を確認しましたが、載せる基準に届く記事はありませんでした。次回 12:00 昼刊」
+ * 掲載する記事がなかったときの1行。例: 「**ovsl press 朝刊** · 72件を確認しましたが、載せる基準に届く記事はありませんでした。次回 12:00 昼刊」
  */
 export function formatEmpty(input: Pick<FormatInput, "title" | "edition" | "stats">): string {
   return `**${escapeMarkdown(input.title)} ${input.edition.name}** · ${input.stats.collected}件を確認しましたが、載せる基準に届く記事はありませんでした。次回 ${nextDeliveryLabel(input.edition.name)}`;

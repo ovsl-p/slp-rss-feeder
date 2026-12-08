@@ -35,6 +35,8 @@ const TopicSchema = z.object({
 
 /** 設定ファイル（話題・しきい値・ルール）。秘密情報は入れない。 */
 export const FeederConfigSchema = z.object({
+  /** ダイジェストの題字。画像とリンク一覧の見出しに使う */
+  title: z.string().min(1).default("ovsl press"),
   /** 採点の基準にする、自分の関心の説明 */
   interests: z.string().min(1),
   /** ダイジェストで記事を分ける話題。この順に並ぶ */

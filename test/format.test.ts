@@ -26,7 +26,7 @@ function item(entryId: number, topic: string, relevance: number, overrides: Part
 }
 
 const base = {
-  title: "Oversleep Times",
+  title: "ovsl press",
   edition: editionFor(new Date("2026-12-08T22:20:00Z")), // 12/9 7:20 JST
   stats: { collected: 42, merged: 6, excluded: 5 },
   topics,
@@ -62,7 +62,7 @@ describe("formatDigest", () => {
       ...base,
       items: [item(1, "frontend", 9), item(2, "frontend", 7), item(3, "infra", 6, { relatedEntryIds: [9, 10] })],
     });
-    expect(text).toContain("## Oversleep Times 朝刊");
+    expect(text).toContain("## ovsl press 朝刊");
     expect(text).toContain("42件から選びました · 似た記事6件をまとめました · 5件を除外（タイトルの条件・煽り度）");
     expect(text).toContain("画像を作れなかったため");
     const order = ["**トップ**", "① [見出し1]", "**インフラ・クラウド**", "② [見出し3]", "**フロントエンド**", "③ [見出し2]"];

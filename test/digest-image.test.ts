@@ -34,7 +34,7 @@ function texts(node: ImageNode | string): string[] {
 
 const morning = editionFor(new Date("2026-12-08T22:20:00Z"));
 const input = {
-  title: "Oversleep Times",
+  title: "ovsl press",
   edition: morning,
   items: [item(1, "music", 9), item(2, "infra", 8, 2), item(3, "music", 7)],
   stats: { collected: 30, merged: 2, excluded: 4 },
@@ -45,7 +45,7 @@ const input = {
 describe("buildDigestImage", () => {
   it("題字・件数・次回配信を載せ、記事をリンク一覧と同じ番号で並べる", () => {
     const all = texts(buildDigestImage(input)).join("\n");
-    expect(all).toContain("Oversleep Times");
+    expect(all).toContain("ovsl press");
     expect(all).toContain("朝刊");
     expect(all).toContain("3本");
     expect(all).toContain("30件から選びました · 似た記事2件をまとめました · 4件を除外（タイトルの条件・煽り度）");
@@ -103,7 +103,7 @@ describe("formatLinks", () => {
 describe("formatEmpty", () => {
   it("確認した件数と次回の配信を1行で書く", () => {
     expect(formatEmpty({ ...input, stats: { collected: 72, merged: 0, excluded: 0 } })).toBe(
-      "**Oversleep Times 朝刊** · 72件を確認しましたが、載せる基準に届く記事はありませんでした。次回 12:00 昼刊",
+      "**ovsl press 朝刊** · 72件を確認しましたが、載せる基準に届く記事はありませんでした。次回 12:00 昼刊",
     );
   });
 });
@@ -112,7 +112,7 @@ describe("formatAltText", () => {
   it("題字・刊・本数と、番号付きの見出しを書く", () => {
     const wildcard = { ...item(4, "infra", 3), slot: "wildcard" as const };
     expect(formatAltText({ ...input, items: [...input.items, wildcard] })).toBe(
-      "Oversleep Times 12月9日（水） 朝刊、4本。1. 見出し1。2. 見出し2。3. 見出し3。4. 見出し4（ひとこと枠）。",
+      "ovsl press 12月9日（水） 朝刊、4本。1. 見出し1。2. 見出し2。3. 見出し3。4. 見出し4（ひとこと枠）。",
     );
   });
 

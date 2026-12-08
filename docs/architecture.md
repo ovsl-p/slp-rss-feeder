@@ -141,7 +141,7 @@ https://www.example.com/post/?utm_source=x&b=2&a=1#top
 画像:
 
 - `buildDigestImage` が、satori に渡す要素の木（`{ type: "div", props: { style, children } }` の入れ子）を組み立てる。JSX は使わない
-- 上から、題字と刊の印、トップ記事、2列の記事、ひとこと枠、奥付（次回の配信、「良い」が多いソース、件数）の順
+- 上から、題字（`config.json` の `title`、既定は `ovsl press`）と刊の印、トップ記事、2列の記事、ひとこと枠、奥付（次回の配信、「良い」が多いソース、件数）の順
 - `splitColumns` は、記事ごとの高さの見積もり（`estimateHeight`）から、左右の列の長さがそろう位置で2列に分ける
 - 見出しは BudouX で文節に区切り、文節の途中で改行しない。16字を超える文節（長い英単語や URL）だけは途中での改行を許す
 - `renderPng` が satori で SVG に、resvg で PNG（横1080px）にする。フォントは `FONT_DIR` の Noto Sans JP（400、700、900）
