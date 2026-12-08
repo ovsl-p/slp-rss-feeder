@@ -1,0 +1,41 @@
+services:
+  db:
+    image: postgres:17
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD を .env に設定してください}
+      POSTGRES_DB: miniflux
+    volumes:
+      - db-data:/var/lib/postgresql/data
+      # 初回起動時に、バッチジョブ用のデータベース feeder を作る
+      - ./docker/postgres/init:/docker-entrypoint-initdb.d:ro
+    # バッチジョブ（VPS上で直接動かす）から接続するため、ローカルにだけ公開する
+    ports:
+      - "127.0.0.1:5432:5432"
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "postgres"]
+      interval: 10s
+      start_period: 30s
+
+  miniflux:
+    image: miniflux/miniflux:latest
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgres://postgres:${POSTGRES_PASSWORD}@db/miniflux?sslmode=disable
+      RUN_MIGRATIONS: "1"
+      CREATE_ADMIN: "1"
+      ADMIN_USERNAME: ${MINIFLUX_ADMIN_USERNAME:-admin}
+      ADMIN_PASSWORD: ${MINIFLUX_ADMIN_PASSWORD:?MINIFLUX_ADMIN_PASSWORD を .env に設定してください}
+      BASE_URL: ${MINIFLUX_BASE_URL:-http://localhost:8080}
+      CLEANUP_ARCHIVE_READ_DAYS: ${MINIFLUX_CLEANUP_ARCHIVE_READ_DAYS:-60}
+      CLEANUP_ARCHIVE_UNREAD_DAYS: ${MINIFLUX_CLEANUP_ARCHIVE_UNREAD_DAYS:-180}
+    # 外部には公開しない。スマホからは `tailscale serve` 経由で開く
+    ports:
+      - "127.0.0.1:8080:8080"
+
+volumes:
+  db-data:
