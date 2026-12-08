@@ -67,3 +67,19 @@ describe("selectDigest", () => {
     expect(result.stats.excluded).toBe(0);
   });
 });
+
+describe("selectDigest の URL による重複まとめ", () => {
+  it("見出しが違っても、正規化した URL が同じ記事は1件にまとめる", () => {
+    const result = selectDigest(
+      [
+        candidate({ url: "https://example.com/post?utm_source=hn", relevance: 9, title: "Show HN: A new database", headline: "新しいデータベースの公開" }),
+        candidate({ url: "http://www.example.com/post/", relevance: 7, title: "話題のDBを試してみた", headline: "まったく別の言い回しの見出し" }),
+        candidate({ url: "https://example.com/other", relevance: 6, title: "Rust の非同期処理入門", headline: "関係のない記事について" }),
+      ],
+      options,
+    );
+    expect(result.items.map((i) => i.headline)).toEqual(["新しいデータベースの公開", "関係のない記事について"]);
+    expect(result.items[0]!.relatedEntryIds).toHaveLength(1);
+    expect(result.stats.merged).toBe(1);
+  });
+});

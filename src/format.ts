@@ -96,3 +96,22 @@ function render(input: FormatInput, items: DigestItem[], summaries: number): str
 
   return lines.join("\n");
 }
+
+/**
+ * 画像と一緒に送る、番号付きリンクの一覧。番号は画像と同じ。
+ * 2000字を超える場合は下の記事から外す（画像には全件が載っている）。
+ */
+export function formatLinks(input: FormatInput): string {
+  const ordered = orderItems(input.items, input.topics);
+  const head = `**${escapeMarkdown(input.title)} ${input.edition.name} · ${ordered.length}本**`;
+  const foot = "-# 各リンクは Miniflux の記事ページ";
+  const links = ordered.map(
+    (item, index) =>
+      `${circled(index + 1)} [${escapeMarkdown(item.headline)}](<${entryUrl(input.minifluxBaseUrl, item.feedId, item.entryId)}>)`,
+  );
+  for (let count = links.length; count >= 0; count--) {
+    const text = [head, ...links.slice(0, count), foot].join("\n");
+    if (text.length <= DISCORD_MAX_LENGTH) return text;
+  }
+  return head;
+}

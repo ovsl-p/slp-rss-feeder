@@ -21,6 +21,8 @@ const EnvSchema = z.object({
   DISCORD_BOT_TOKEN: emptyAsUndefined(z.string().optional()),
   DISCORD_CHANNEL_ID: emptyAsUndefined(z.string().regex(/^\d+$/, "数字のチャンネル ID を指定してください").optional()),
   FEEDER_CONFIG: z.string().default("./config.json"),
+  /** ダイジェスト画像のフォントを置くディレクトリ（npm run fonts で取得する） */
+  FONT_DIR: z.string().default("./fonts"),
 });
 
 export type Env = z.infer<typeof EnvSchema>;
