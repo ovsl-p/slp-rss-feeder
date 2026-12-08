@@ -20,7 +20,7 @@ type ImageChild = ImageNode | string;
 /** 画像の横幅（px）。高さは中身に合わせて決まる */
 export const IMAGE_WIDTH = 1080;
 
-/** 黄みのない、わずかに青みのある白と墨。青は刊の印と番号だけに使う */
+/** 黄みのない、わずかに青みのある白と墨。青緑は刊の印と番号だけに使う */
 const COLOR = {
   paper: "#F6F7F8",
   /** ひとこと枠の地の色 */
@@ -29,7 +29,7 @@ const COLOR = {
   body: "#2A2D31",
   sub: "#44484E",
   meta: "#54595F",
-  accent: "#1F4FA3",
+  accent: "#0F6E78",
 };
 const SANS = "Noto Sans JP";
 
@@ -332,7 +332,7 @@ function articleNode(item: DigestItem, number: number): ImageNode {
   );
 }
 
-/** 番号の丸。fill を渡すと塗りつぶし、渡さなければ青い線の丸 */
+/** 番号の丸。fill を渡すと塗りつぶし、渡さなければ青緑の線の丸 */
 function badge(
   number: number,
   { size, fontSize, fill, heavy = false }: { size: number; fontSize: number; fill?: string; heavy?: boolean },
