@@ -16,7 +16,6 @@ import { buildScoringMessages, parseScore } from "./scoring.js";
 import { selectDigest } from "./select.js";
 import { stripHtml, truncate } from "./text.js";
 
-const DIGEST_TITLE = "Oversleep Times";
 
 /**
  * 1回の起動で行う処理。
@@ -104,7 +103,7 @@ async function run(options: { dryRun: boolean; imageOut?: string }): Promise<voi
     const edition = editionFor(now);
     const sourceName = (source: string) => config.sourceNames[source] ?? source;
     const formatInput: FormatInput = {
-      title: DIGEST_TITLE,
+      title: config.title,
       edition,
       items: selection.items.map((item) => ({ ...item, source: sourceName(item.source) })),
       stats: selection.stats,

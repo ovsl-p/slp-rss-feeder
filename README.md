@@ -71,6 +71,7 @@ journalctl -u slp-rss-feeder.service -e      # ログを見る
 
 | キー | 内容 |
 | --- | --- |
+| `title` | ダイジェストの題字（既定 `ovsl press`） |
 | `interests` | 採点の基準にする、自分の関心の説明 |
 | `topics` | ダイジェストの話題の分け方。この順に並ぶ |
 | `digest.maxItems` | 1回に載せる最大件数（既定 8） |
