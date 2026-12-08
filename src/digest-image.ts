@@ -151,32 +151,22 @@ export function buildDigestImage(input: DigestImageInput): ImageNode {
     ),
   );
 
-  // 話題ごとのまとまりを作り、2列の高さがそろうように振り分ける
-  const sections: { label: string; items: { item: DigestItem; number: number }[] }[] = [];
-  rest.forEach((item, index) => {
-    const label = labelOf(item.topic);
-    const last = sections.at(-1);
-    const entry = { item, number: index + 2 };
-    if (last && last.label === label) last.items.push(entry);
-    else sections.push({ label, items: [entry] });
-  });
-  const columns: { nodes: ImageNode[]; weight: number }[] = [
-    { nodes: [], weight: 0 },
-    { nodes: [], weight: 0 },
-  ];
-  for (const section of sections) {
-    const column = columns[0]!.weight <= columns[1]!.weight ? columns[0]! : columns[1]!;
-    column.nodes.push(sectionNode(section.label, section.items));
-    column.weight += 1 + section.items.length * 2;
-  }
-  const shorter = columns[0]!.weight <= columns[1]!.weight ? columns[0]! : columns[1]!;
-  shorter.nodes.push(nextBox);
+  // 番号順に左の列から詰め、2列の高さがおおよそそろうところで右の列に移る。
+  // 同じ話題が右の列に続くときは、見出しに「（続き）」を付ける
+  const entries = rest.map((item, index) => ({ item, number: index + 2, label: labelOf(item.topic) }));
+  const [left, right] = splitColumns(entries, (e) => estimateHeight(e.item));
+  const leftNodes = sectionNodes(left, null);
+  const rightNodes = sectionNodes(right, left.at(-1)?.label ?? null);
+  const leftHeight = left.reduce((sum, e) => sum + estimateHeight(e.item), 0);
+  const rightHeight = right.reduce((sum, e) => sum + estimateHeight(e.item), 0);
+  (rightHeight <= leftHeight ? rightNodes : leftNodes).push(nextBox);
+  const columns = [leftNodes, rightNodes];
 
   const body = h(
     "div",
     { display: "flex", gap: 48 },
-    ...columns.map((c) =>
-      h("div", { display: "flex", flexDirection: "column", gap: 36, flex: 1, minWidth: 0 }, ...c.nodes),
+    ...columns.map((nodes) =>
+      h("div", { display: "flex", flexDirection: "column", gap: 36, flex: 1, minWidth: 0 }, ...nodes),
     ),
   );
 
@@ -198,6 +188,46 @@ function root(...children: ImageNode[]): ImageNode {
       fontFamily: SANS,
     },
     ...children,
+  );
+}
+
+/**
+ * 並び順を保ったまま、前半を左の列、後半を右の列に分ける。
+ * 左の列の高さが全体の半分に近づくところで区切る。
+ */
+export function splitColumns<T>(entries: T[], heightOf: (entry: T) => number): [T[], T[]] {
+  const total = entries.reduce((sum, e) => sum + heightOf(e), 0);
+  let height = 0;
+  let index = 0;
+  while (index < entries.length) {
+    const h = heightOf(entries[index]!);
+    if (index > 0 && height + h / 2 > total / 2) break;
+    height += h;
+    index++;
+  }
+  return [entries.slice(0, index), entries.slice(index)];
+}
+
+/** 記事1本が画像の中で占める高さの目安（px）。列の振り分けにだけ使う */
+function estimateHeight(item: DigestItem): number {
+  const headlineLines = Math.ceil(Array.from(item.headline).length / 16);
+  const summaryLines = item.summary ? Math.ceil(Array.from(item.summary).length / 22) : 0;
+  return headlineLines * 36 + summaryLines * 29 + 24 + 36;
+}
+
+/** 列の中の記事を、話題ごとのまとまりにする。continuedLabel と同じ話題で始まるときは「（続き）」を付ける */
+function sectionNodes(
+  entries: { item: DigestItem; number: number; label: string }[],
+  continuedLabel: string | null,
+): ImageNode[] {
+  const sections: { label: string; items: { item: DigestItem; number: number }[] }[] = [];
+  for (const { item, number, label } of entries) {
+    const last = sections.at(-1);
+    if (last && last.label === label) last.items.push({ item, number });
+    else sections.push({ label, items: [{ item, number }] });
+  }
+  return sections.map((section, index) =>
+    sectionNode(index === 0 && section.label === continuedLabel ? `${section.label}（続き）` : section.label, section.items),
   );
 }
 

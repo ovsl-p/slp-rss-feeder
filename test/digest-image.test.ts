@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildDigestImage, type ImageNode } from "../src/digest-image.js";
+import { buildDigestImage, type ImageNode, splitColumns } from "../src/digest-image.js";
 import { editionFor, nextDeliveryLabel } from "../src/edition.js";
 import { formatLinks } from "../src/format.js";
 import type { DigestItem } from "../src/select.js";
@@ -80,5 +80,17 @@ describe("nextDeliveryLabel", () => {
     expect(nextDeliveryLabel("朝刊")).toBe("12:00 昼刊");
     expect(nextDeliveryLabel("昼刊")).toBe("18:00 夕刊");
     expect(nextDeliveryLabel("夕刊")).toBe("明日 7:30 朝刊");
+  });
+});
+
+describe("splitColumns", () => {
+  it("並び順を保ったまま、高さが半分に近いところで左右に分ける", () => {
+    expect(splitColumns([1, 1, 1, 1, 1, 1], (n) => n)).toEqual([[1, 1, 1], [1, 1, 1]]);
+    expect(splitColumns([3, 1, 1, 1], (n) => n)).toEqual([[3], [1, 1, 1]]);
+  });
+
+  it("1件だけなら左の列に置く", () => {
+    expect(splitColumns([5], (n) => n)).toEqual([[5], []]);
+    expect(splitColumns([], (n: number) => n)).toEqual([[], []]);
   });
 });
