@@ -12,6 +12,19 @@ export interface FormatInput {
   stats: DigestStats;
   topics: Topic[];
   minifluxBaseUrl: string;
+  /** 「良い／いまいち」のリアクションを受け付けるか（案内を載せる） */
+  feedback?: boolean;
+  /** 「良い」が多いソース名（画像の案内欄に載せる） */
+  favoriteSources?: string[];
+}
+
+/** ひとこと枠の見出し */
+export const WILDCARD_LABEL = "ひとこと枠";
+
+/** 記事を載せる欄の名前。ひとこと枠以外は話題の名前 */
+export function sectionLabel(item: DigestItem, topics: readonly Topic[]): string {
+  if (item.slot === "wildcard") return WILDCARD_LABEL;
+  return topics.find((t) => t.id === item.topic)?.label ?? "その他";
 }
 
 /** Miniflux の記事ページの URL。既読になっても開けるよう、フィード経由のパスにする。 */
@@ -30,18 +43,19 @@ export function escapeMarkdown(text: string): string {
 }
 
 /**
- * 配信する記事を並べる順番。先頭はトップ記事、残りは設定の話題順。
+ * 配信する記事を並べる順番。先頭はトップ記事、残りは設定の話題順、ひとこと枠は最後。
  * 返す配列の並びがそのまま番号になる。
  */
 export function orderItems(items: DigestItem[], topics: Topic[]): DigestItem[] {
-  const [top, ...rest] = items;
-  if (!top) return [];
+  const wildcards = items.filter((i) => i.slot === "wildcard");
+  const [top, ...rest] = items.filter((i) => i.slot !== "wildcard");
+  if (!top) return wildcards;
   const rank = (topic: string) => {
     const i = topics.findIndex((t) => t.id === topic);
     return i === -1 ? topics.length : i;
   };
   const sorted = [...rest].sort((a, b) => rank(a.topic) - rank(b.topic) || b.relevance - a.relevance);
-  return [top, ...sorted];
+  return [top, ...sorted, ...wildcards];
 }
 
 /**
@@ -74,11 +88,10 @@ function render(input: FormatInput, items: DigestItem[], summaries: number): str
     return lines.join("\n");
   }
 
-  const labelOf = (topic: string) => input.topics.find((t) => t.id === topic)?.label ?? "その他";
   let currentSection: string | null = null;
 
   items.forEach((item, index) => {
-    const section = index === 0 ? "トップ" : labelOf(item.topic);
+    const section = index === 0 ? "トップ" : sectionLabel(item, input.topics);
     if (section !== currentSection) {
       lines.push("", `**${escapeMarkdown(section)}**`);
       currentSection = section;
@@ -104,10 +117,13 @@ function render(input: FormatInput, items: DigestItem[], summaries: number): str
 export function formatLinks(input: FormatInput): string {
   const ordered = orderItems(input.items, input.topics);
   const head = `**${escapeMarkdown(input.title)} ${input.edition.name} · ${ordered.length}本**`;
-  const foot = "-# 各リンクは Miniflux の記事ページ";
+  const foot = input.feedback
+    ? "-# 各リンクは Miniflux の記事ページ。良かった記事には、このメッセージに番号のリアクションを付けてください"
+    : "-# 各リンクは Miniflux の記事ページ";
   const links = ordered.map(
     (item, index) =>
-      `${circled(index + 1)} [${escapeMarkdown(item.headline)}](<${entryUrl(input.minifluxBaseUrl, item.feedId, item.entryId)}>)`,
+      `${circled(index + 1)} [${escapeMarkdown(item.headline)}](<${entryUrl(input.minifluxBaseUrl, item.feedId, item.entryId)}>)` +
+      (item.slot === "wildcard" ? ` · ${WILDCARD_LABEL}` : ""),
   );
   for (let count = links.length; count >= 0; count--) {
     const text = [head, ...links.slice(0, count), foot].join("\n");
@@ -115,3 +131,6 @@ export function formatLinks(input: FormatInput): string {
   }
   return head;
 }
+
+/** 「いまいち」を受け付けるメッセージ。ダイジェストの直後に送る */
+export const DISLIKE_PROMPT = "-# いまいちだった記事には、このメッセージに番号のリアクションを付けてください";

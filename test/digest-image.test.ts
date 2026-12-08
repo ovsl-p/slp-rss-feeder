@@ -18,6 +18,8 @@ function item(entryId: number, topic: string, relevance: number, related = 0): D
     summary: `要約${entryId}`,
     source: "ソース",
     relevance,
+    quality: null,
+    slot: "main",
     relatedEntryIds: Array.from({ length: related }, (_, i) => 100 + i),
   };
 }

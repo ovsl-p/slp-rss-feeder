@@ -1,18 +1,13 @@
 import type { DiscordTarget } from "./config.js";
+import type { MessageReaction } from "./feedback.js";
 
 /** メッセージにリンクのプレビューを付けない */
 const SUPPRESS_EMBEDS = 1 << 2;
 
 const DISCORD_API = "https://discord.com/api/v10";
 
-/** 送り先ごとの、リクエストの URL とヘッダー。 */
-function requestFor(target: DiscordTarget): { url: string; headers: Record<string, string> } {
-  if (target.kind === "webhook") return { url: target.url, headers: {} };
-  return {
-    url: `${DISCORD_API}/channels/${target.channelId}/messages`,
-    headers: { Authorization: `Bot ${target.token}` },
-  };
-}
+/** レート制限にかかったときに再送する回数 */
+const MAX_RETRIES = 3;
 
 export interface Attachment {
   filename: string;
@@ -20,10 +15,39 @@ export interface Attachment {
   data: Uint8Array;
 }
 
+/** 送信したメッセージ */
+export interface PostedMessage {
+  id: string;
+  channelId: string;
+}
+
+/** Bot で送る設定。リアクションを付けたり読んだりできるのは Bot だけ */
+export type BotTarget = Extract<DiscordTarget, { kind: "bot" }>;
+
 /**
- * 送信する本文。画像を付けるときは multipart で送る。
- * 再送のたびに作り直す（FormData の本文は1回しか読めないため）。
+ * Discord の API を呼ぶ。レート制限（429）にかかったら、指定された時間だけ待って再送する。
+ * init は再送のたびに作り直す（FormData の本文は1回しか読めないため）。
  */
+async function request(label: string, url: string, init: () => RequestInit): Promise<Response> {
+  for (let attempt = 0; ; attempt++) {
+    const res = await fetch(url, { ...init(), signal: AbortSignal.timeout(60_000) });
+    if (res.status === 429 && attempt < MAX_RETRIES) {
+      const body = (await res.json().catch(() => ({}))) as { retry_after?: number };
+      await new Promise((resolve) => setTimeout(resolve, Math.ceil((body.retry_after ?? 1) * 1000)));
+      continue;
+    }
+    if (!res.ok) {
+      throw new Error(`${label} ${res.status} ${res.statusText}: ${(await res.text()).slice(0, 500)}`);
+    }
+    return res;
+  }
+}
+
+function botHeaders(target: BotTarget): Record<string, string> {
+  return { Authorization: `Bot ${target.token}` };
+}
+
+/** 本文。画像を付けるときは multipart で送る */
 function bodyFor(content: string, image?: Attachment): { body: string | FormData; headers: Record<string, string> } {
   const payload = {
     content,
@@ -39,28 +63,59 @@ function bodyFor(content: string, image?: Attachment): { body: string | FormData
 }
 
 /**
- * Discord にメッセージを送る。Webhook か、Bot として指定チャンネルに投稿する。
- * image を渡すと、本文の上に画像を添付する。レート制限にかかったら1回だけ待って再送する。
+ * Discord にメッセージを送り、送ったメッセージを返す。Webhook か、Bot として指定チャンネルに投稿する。
+ * image を渡すと、本文の上に画像を添付する。
  */
-export async function postToDiscord(target: DiscordTarget, content: string, image?: Attachment): Promise<void> {
-  const { url, headers } = requestFor(target);
+export async function postToDiscord(target: DiscordTarget, content: string, image?: Attachment): Promise<PostedMessage> {
+  let url: string;
+  let headers: Record<string, string>;
+  if (target.kind === "webhook") {
+    // wait=true で、送ったメッセージを返してもらう
+    const webhook = new URL(target.url);
+    webhook.searchParams.set("wait", "true");
+    url = webhook.toString();
+    headers = {};
+  } else {
+    url = `${DISCORD_API}/channels/${target.channelId}/messages`;
+    headers = botHeaders(target);
+  }
   const label = target.kind === "webhook" ? "Discord Webhook" : "Discord Bot";
-  for (let attempt = 0; ; attempt++) {
+  const res = await request(label, url, () => {
     const { body, headers: bodyHeaders } = bodyFor(content, image);
-    const res = await fetch(url, {
-      method: "POST",
-      headers: { ...headers, ...bodyHeaders },
-      body,
-      signal: AbortSignal.timeout(60_000),
-    });
-    if (res.status === 429 && attempt === 0) {
-      const body = (await res.json().catch(() => ({}))) as { retry_after?: number };
-      await new Promise((resolve) => setTimeout(resolve, Math.ceil((body.retry_after ?? 1) * 1000)));
-      continue;
-    }
-    if (!res.ok) {
-      throw new Error(`${label} ${res.status} ${res.statusText}: ${(await res.text()).slice(0, 500)}`);
-    }
-    return;
+    return { method: "POST", headers: { ...headers, ...bodyHeaders }, body };
+  });
+  const message = (await res.json()) as { id: string; channel_id: string };
+  return { id: message.id, channelId: message.channel_id };
+}
+
+function reactionPath(channelId: string, messageId: string, emoji: string): string {
+  return `${DISCORD_API}/channels/${channelId}/messages/${messageId}/reactions/${encodeURIComponent(emoji)}/@me`;
+}
+
+/** Bot としてメッセージにリアクションを付ける。複数付けるときは順に付ける */
+export async function addReactions(target: BotTarget, message: PostedMessage, emojis: readonly string[]): Promise<void> {
+  for (const emoji of emojis) {
+    await request("Discord リアクション", reactionPath(message.channelId, message.id, emoji), () => ({
+      method: "PUT",
+      headers: botHeaders(target),
+    }));
+  }
+}
+
+/** メッセージに付いているリアクション。メッセージが消されていたら null */
+export async function fetchReactions(
+  target: BotTarget,
+  channelId: string,
+  messageId: string,
+): Promise<MessageReaction[] | null> {
+  try {
+    const res = await request("Discord メッセージ取得", `${DISCORD_API}/channels/${channelId}/messages/${messageId}`, () => ({
+      headers: botHeaders(target),
+    }));
+    const message = (await res.json()) as { reactions?: MessageReaction[] };
+    return message.reactions ?? [];
+  } catch (error) {
+    if (error instanceof Error && error.message.includes(" 404 ")) return null;
+    throw error;
   }
 }

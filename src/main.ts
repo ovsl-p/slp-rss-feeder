@@ -2,11 +2,12 @@ import { writeFile } from "node:fs/promises";
 import { parseArgs } from "node:util";
 import { mapLimit } from "./concurrency.js";
 import { discordTargetFrom, loadEnv, loadFeederConfig } from "./config.js";
-import { FeederDb } from "./db.js";
+import { type DigestEntry, FeederDb, type SentMessages } from "./db.js";
 import { buildDigestImage } from "./digest-image.js";
-import { type Attachment, postToDiscord } from "./discord.js";
+import { type Attachment, addReactions, type BotTarget, fetchReactions, type PostedMessage, postToDiscord } from "./discord.js";
 import { editionFor } from "./edition.js";
-import { type FormatInput, formatDigest, formatLinks } from "./format.js";
+import { favoriteSources, feedWeights, numberEmojis, reactedNumbers } from "./feedback.js";
+import { DISLIKE_PROMPT, type FormatInput, formatDigest, formatLinks, orderItems } from "./format.js";
 import { ChatClient } from "./llm.js";
 import { MinifluxClient } from "./miniflux.js";
 import { loadFonts, renderPng } from "./render.js";
@@ -21,8 +22,10 @@ const DIGEST_TITLE = "Oversleep Times";
  * 1回の起動で行う処理。
  * 1. Miniflux から前回以降の新着を取り、feeder DB に保存する（ルールに当たった記事は除外の印を付ける）
  * 2. まだ採点していない記事を LLM で採点する
- * 3. 配信していない記事から上位を選び、新聞風の画像と番号付きリンクを Discord に送る（掲載する記事がなければ送らない）
- * 4. 今回検討した記事に配信済みの印を付ける（採点に失敗した記事は次回に回す）
+ * 3. 過去の配信に付いた「良い／いまいち」のリアクションを読み、フィードごとの重みを計算する
+ * 4. 配信していない記事から上位とひとこと枠を選び、新聞風の画像と番号付きリンクを Discord に送る（掲載する記事がなければ送らない）
+ *    Bot で送るときは、番号のリアクションを付けてフィードバックを受け付ける
+ * 5. 今回検討した記事に配信済みの印を付ける（採点に失敗した記事は次回に回す）
  */
 async function run(options: { dryRun: boolean; imageOut?: string }): Promise<void> {
   const env = loadEnv();
@@ -74,9 +77,22 @@ async function run(options: { dryRun: boolean; imageOut?: string }): Promise<voi
     });
     log(`${unscored.length}件を採点（失敗 ${failed}件）`);
 
-    // 3. 選定と送信
+    // 3. フィードバック。リアクションを読めるのは Bot で送るときだけ
+    const bot = discord?.kind === "bot" ? discord : null;
+    const feedbackOn = config.feedback.enabled && bot !== null;
+    if (feedbackOn) {
+      try {
+        await collectFeedback(db, bot, config.feedback.collectDays);
+      } catch (error) {
+        log(`フィードバックの読み取りに失敗しました（前回までの結果で続けます）: ${errorMessage(error)}`);
+      }
+    }
+    const feedbackStats = config.feedback.enabled ? await db.feedFeedback(config.feedback.windowDays) : [];
+    const weights = feedWeights(feedbackStats, config.feedback);
+
+    // 4. 選定と送信
     const candidates = await db.candidates(lookbackStart);
-    const selection = selectDigest(candidates, config.digest);
+    const selection = selectDigest(candidates, { ...config.digest, feedWeights: weights, wildcard: config.wildcard });
     const edition = editionFor(now);
     const formatInput: FormatInput = {
       title: DIGEST_TITLE,
@@ -85,6 +101,8 @@ async function run(options: { dryRun: boolean; imageOut?: string }): Promise<voi
       stats: selection.stats,
       topics: config.topics,
       minifluxBaseUrl: env.MINIFLUX_BASE_URL,
+      feedback: feedbackOn,
+      favoriteSources: favoriteSources(feedbackStats),
     };
 
     // 画像を作れたら、画像と番号付きリンクを送る。作れなければ要約入りのテキストだけを送る
@@ -94,7 +112,7 @@ async function run(options: { dryRun: boolean; imageOut?: string }): Promise<voi
         const png = await renderPng(buildDigestImage(formatInput), await loadFonts(env.FONT_DIR));
         image = { filename: "digest.png", contentType: "image/png", data: png };
       } catch (error) {
-        log(`画像の生成に失敗したため、テキストだけを送ります: ${error instanceof Error ? error.message : String(error)}`);
+        log(`画像の生成に失敗したため、テキストだけを送ります: ${errorMessage(error)}`);
       }
     }
     const message = image ? formatLinks(formatInput) : formatDigest(formatInput);
@@ -105,10 +123,11 @@ async function run(options: { dryRun: boolean; imageOut?: string }): Promise<voi
         await writeFile(options.imageOut, image.data);
         log(`画像を ${options.imageOut} に保存しました`);
       }
+      if (weights.size > 0) log(`フィードの重み: ${JSON.stringify(Object.fromEntries(weights))}`);
       log(`dry-run のため送信と記録をしません（${message.length}字${image ? "、画像あり" : ""}）`);
       return;
     }
-    // 4. 送信と記録。送信は記録と同じトランザクションの中で行い、失敗したら記録を取り消す
+    // 5. 送信と記録。送信は記録と同じトランザクションの中で行い、失敗したら記録を取り消す
     const handled = candidates
       .filter((c) => c.blockedBy !== null || c.relevance !== null)
       .map((c) => c.entryId);
@@ -119,17 +138,72 @@ async function run(options: { dryRun: boolean; imageOut?: string }): Promise<voi
     if (selection.items.length > 0 && !discord) {
       throw new Error("Discord の送り先がありません。DISCORD_WEBHOOK_URL か DISCORD_BOT_TOKEN と DISCORD_CHANNEL_ID を設定してください");
     }
-    const digestId = await db.recordDigest(edition.name, handled, selection.items.length, async () => {
+    const ordered = orderItems(selection.items, config.topics);
+    const entries: DigestEntry[] = ordered.map((item, index) => ({
+      number: index + 1,
+      entryId: item.entryId,
+      feedId: item.feedId,
+      slot: item.slot,
+    }));
+    let posted: { main: PostedMessage; dislike: PostedMessage | null } | null = null;
+    const digestId = await db.recordDigest(edition.name, handled, entries, async (): Promise<SentMessages | null> => {
       if (selection.items.length === 0) {
         log("掲載する記事がないため送信しません");
-        return;
+        return null;
       }
-      await postToDiscord(discord!, message, image);
+      const main = await postToDiscord(discord!, message, image);
+      let dislike: PostedMessage | null = null;
+      if (feedbackOn) {
+        // ダイジェストは送れているので、ここで失敗しても記録は取り消さない
+        try {
+          dislike = await postToDiscord(discord!, DISLIKE_PROMPT);
+        } catch (error) {
+          log(`「いまいち」用のメッセージを送れませんでした: ${errorMessage(error)}`);
+        }
+      }
+      posted = { main, dislike };
+      return { channelId: main.channelId, messageId: main.id, dislikeMessageId: dislike?.id ?? null };
     });
     log(`${edition.name}を記録（digest=${digestId}, 掲載 ${selection.items.length}件, 検討 ${handled.length}件）`);
+
+    // 番号のリアクションを付けておき、押すだけで「良い／いまいち」を付けられるようにする
+    const sent = posted as { main: PostedMessage; dislike: PostedMessage | null } | null;
+    if (feedbackOn && sent) {
+      const emojis = numberEmojis(entries.length);
+      try {
+        await addReactions(bot, sent.main, emojis);
+        if (sent.dislike) await addReactions(bot, sent.dislike, emojis);
+      } catch (error) {
+        log(`リアクションを付けられませんでした: ${errorMessage(error)}`);
+      }
+    }
   } finally {
     await db.close();
   }
+}
+
+/** 過去の配信に付いたリアクションを読み、記事ごとの「良い／いまいち」を更新する */
+async function collectFeedback(db: FeederDb, bot: BotTarget, days: number): Promise<void> {
+  const targets = await db.feedbackTargets(days);
+  let likes = 0;
+  let dislikes = 0;
+  for (const target of targets) {
+    const liked = await fetchReactions(bot, target.channelId, target.messageId);
+    if (liked === null) continue; // メッセージが消されている
+    const disliked = target.dislikeMessageId
+      ? await fetchReactions(bot, target.channelId, target.dislikeMessageId)
+      : null;
+    const likedNumbers = reactedNumbers(liked);
+    const dislikedNumbers = disliked ? reactedNumbers(disliked) : null;
+    await db.saveFeedback(target.digestId, likedNumbers, dislikedNumbers);
+    likes += likedNumbers.length;
+    dislikes += dislikedNumbers?.length ?? 0;
+  }
+  log(`フィードバックを読み取り（配信 ${targets.length}件、良い ${likes}・いまいち ${dislikes}）`);
+}
+
+function errorMessage(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
 }
 
 function log(message: string): void {
