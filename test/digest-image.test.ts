@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { buildDigestImage, type ImageNode, splitColumns } from "../src/digest-image.js";
 import { editionFor, nextDeliveryLabel } from "../src/edition.js";
-import { formatLinks } from "../src/format.js";
+import { formatEmpty, formatLinks } from "../src/format.js";
 import type { DigestItem } from "../src/select.js";
 
 const topics = [
@@ -46,10 +46,11 @@ describe("buildDigestImage", () => {
   it("題字・件数・次回配信を載せ、記事をリンク一覧と同じ番号で並べる", () => {
     const all = texts(buildDigestImage(input)).join("\n");
     expect(all).toContain("Oversleep Times");
-    expect(all).toContain("朝刊 · 3本");
-    expect(all).toContain("収集 30件");
-    expect(all).toContain("次回配信：12:00 昼刊");
-    expect(all).toContain("今朝のトップ · 電子音楽・機材");
+    expect(all).toContain("朝刊");
+    expect(all).toContain("3本");
+    expect(all).toContain("収集 30 · 重複まとめ 2 · 除外 4");
+    expect(all).toContain("次回 12:00 昼刊");
+    expect(all).toContain("電子音楽・機材 · ソース");
     expect(all).toContain("関連 +2件");
 
     // トップ記事のあと、話題の順（infra → music）に番号が振られる
@@ -59,6 +60,28 @@ describe("buildDigestImage", () => {
     expect(links.indexOf("① [見出し1]")).toBeGreaterThan(-1);
     expect(links.indexOf("② [見出し2]")).toBeGreaterThan(-1);
     expect(links.indexOf("③ [見出し3]")).toBeGreaterThan(-1);
+  });
+
+  it("0件の数は奥付に載せない", () => {
+    const all = texts(buildDigestImage({ ...input, stats: { collected: 12, merged: 0, excluded: 0 } })).join("\n");
+    expect(all).toContain("収集 12");
+    expect(all).not.toContain("重複まとめ");
+    expect(all).not.toContain("除外");
+  });
+
+  it("ひとこと枠は2列の外に、枠の名前を付けて最後の番号で載せる", () => {
+    const wildcard = { ...item(4, "infra", 3), slot: "wildcard" as const };
+    const all = texts(buildDigestImage({ ...input, items: [...input.items, wildcard] })).join("\n");
+    expect(all).toContain("ひとこと枠 — 関心の外から1本");
+    expect(all.indexOf("ひとこと枠")).toBeLessThan(all.indexOf("見出し4"));
+    expect(all.indexOf("見出し3")).toBeLessThan(all.indexOf("ひとこと枠"));
+  });
+
+  it("話題が1つだけなら2列に話題の見出しを付けない", () => {
+    const one = [item(1, "infra", 9), item(2, "infra", 8), item(3, "infra", 7)];
+    const all = texts(buildDigestImage({ ...input, items: one })).join("\n");
+    // トップ記事のメタ行にだけ話題名が出る
+    expect(all.split("インフラ・クラウド").length - 1).toBe(1);
   });
 
   it("記事がないときはその旨を書く", () => {
@@ -74,6 +97,14 @@ describe("formatLinks", () => {
     expect(text.length).toBeLessThanOrEqual(2000);
     expect(text).toContain("① ");
     expect(text).not.toContain("⑳ ");
+  });
+});
+
+describe("formatEmpty", () => {
+  it("確認した件数と次回の配信を1行で書く", () => {
+    expect(formatEmpty({ ...input, stats: { collected: 72, merged: 0, excluded: 0 } })).toBe(
+      "**Oversleep Times 朝刊** · 72件を確認、該当なし。次回 12:00 昼刊",
+    );
   });
 });
 

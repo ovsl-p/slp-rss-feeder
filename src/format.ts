@@ -1,5 +1,5 @@
 import type { Topic } from "./config.js";
-import type { Edition } from "./edition.js";
+import { type Edition, nextDeliveryLabel } from "./edition.js";
 import type { DigestItem, DigestStats } from "./select.js";
 
 /** Discord のメッセージ本文の上限 */
@@ -130,6 +130,13 @@ export function formatLinks(input: FormatInput): string {
     if (text.length <= DISCORD_MAX_LENGTH) return text;
   }
   return head;
+}
+
+/**
+ * 掲載する記事がなかったときの1行。例: 「**Oversleep Times 朝刊** · 72件を確認、該当なし。次回 12:00 昼刊」
+ */
+export function formatEmpty(input: Pick<FormatInput, "title" | "edition" | "stats">): string {
+  return `**${escapeMarkdown(input.title)} ${input.edition.name}** · ${input.stats.collected}件を確認、該当なし。次回 ${nextDeliveryLabel(input.edition.name)}`;
 }
 
 /** 「いまいち」を受け付けるメッセージ。ダイジェストの直後に送る */

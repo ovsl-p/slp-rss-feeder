@@ -1,6 +1,7 @@
+import { loadDefaultJapaneseParser } from "budoux";
 import type { Topic } from "./config.js";
-import { type Edition, DELIVERY_TIME, nextDeliveryLabel, topLabel } from "./edition.js";
-import { type FormatInput, orderItems, sectionLabel } from "./format.js";
+import { type Edition, DELIVERY_TIME, nextDeliveryLabel } from "./edition.js";
+import { type FormatInput, orderItems, sectionLabel, WILDCARD_LABEL } from "./format.js";
 import type { DigestItem, DigestStats } from "./select.js";
 
 /**
@@ -21,14 +22,23 @@ export const IMAGE_WIDTH = 1080;
 
 const COLOR = {
   paper: "#F5F1E8",
+  /** ひとこと枠の地の色 */
+  tint: "#EAE2D0",
   ink: "#1C1A17",
   body: "#2E2A25",
   sub: "#4A453D",
-  meta: "#6B6458",
+  meta: "#625B50",
   accent: "#8C1D18",
 };
 const SERIF = "Noto Serif JP";
 const SANS = "Noto Sans JP";
+
+/** 2列の記事の要約は、この文字数で切る（21px で2行ほど） */
+const COLUMN_SUMMARY_CHARS = 38;
+/** トップ記事とひとこと枠の要約は、この文字数で切る（3行ほど） */
+const WIDE_SUMMARY_CHARS = 108;
+
+const parser = loadDefaultJapaneseParser();
 
 function h(type: string, style: Record<string, string | number>, ...children: ImageChild[]): ImageNode {
   return { type, props: { style, children } };
@@ -44,77 +54,14 @@ export type DigestImageInput = Pick<FormatInput, "favoriteSources"> & {
 
 /**
  * 新聞風のダイジェスト画像を組み立てる。番号はテキストのリンク一覧と同じ順番（orderItems）。
- * 題字・件数、トップ記事、話題別の2列、次回の配信時刻の順に並べる。
+ * 題字、トップ記事、話題別の2列、ひとこと枠、奥付（次回配信・件数）の順に並べる。
  */
 export function buildDigestImage(input: DigestImageInput): ImageNode {
-  const { edition, stats } = input;
   const ordered = orderItems(input.items, input.topics);
-  const [top, ...rest] = ordered;
-
-  const header = h(
-    "div",
-    { display: "flex", flexDirection: "column", gap: 12 },
-    h(
-      "div",
-      { display: "flex", justifyContent: "space-between", fontSize: 18, color: COLOR.sub },
-      h("span", {}, edition.dateLabel),
-      h("span", {}, `${edition.name} ${DELIVERY_TIME[edition.name]} 配信`),
-    ),
-    h(
-      "div",
-      {
-        display: "flex",
-        justifyContent: "space-between",
-        alignItems: "flex-end",
-        borderTop: `4px solid ${COLOR.ink}`,
-        borderBottom: `1px solid ${COLOR.ink}`,
-        padding: "14px 0 10px",
-      },
-      h(
-        "span",
-        { fontFamily: SERIF, fontWeight: 900, fontSize: 72, lineHeight: 1, letterSpacing: "0.02em" },
-        input.title,
-      ),
-      h("span", { fontSize: 20, fontWeight: 700, paddingBottom: 6 }, `${edition.name} · ${ordered.length}本`),
-    ),
-    h(
-      "div",
-      { display: "flex", gap: 24, fontSize: 16, color: COLOR.sub },
-      h("span", {}, `収集 ${stats.collected}件`),
-      h("span", {}, `重複まとめ ${stats.merged}件`),
-      h("span", {}, `除外 ${stats.excluded}件`),
-    ),
-  );
-
-  const favorites = input.favoriteSources ?? [];
-  const nextBox = h(
-    "div",
-    {
-      display: "flex",
-      flexDirection: "column",
-      border: `1px solid ${COLOR.ink}`,
-      padding: "16px 20px",
-      fontSize: 16,
-      lineHeight: 1.7,
-      color: COLOR.body,
-    },
-    ...(favorites.length > 0 ? [h("span", {}, `「良い」が多いソース：${favorites.join("、")}`)] : []),
-    h("span", {}, `次回配信：${nextDeliveryLabel(edition.name)}`),
-  );
-
-  const footer = h(
-    "div",
-    {
-      display: "flex",
-      justifyContent: "space-between",
-      borderTop: `4px double ${COLOR.ink}`,
-      paddingTop: 16,
-      fontSize: 16,
-      color: COLOR.sub,
-    },
-    h("span", {}, ordered.length > 0 ? "番号の記事は、この画像の下のリンクから開けます" : ""),
-    h("span", {}, "Miniflux · 自動生成"),
-  );
+  const numbered = ordered.map((item, index) => ({ item, number: index + 1, label: sectionLabel(item, input.topics) }));
+  const [top, ...rest] = numbered;
+  const header = headerNode(input, ordered.length);
+  const footer = footerNode(input, ordered.length > 0);
 
   if (!top) {
     const empty = h(
@@ -122,64 +69,32 @@ export function buildDigestImage(input: DigestImageInput): ImageNode {
       { display: "flex", fontSize: 24, color: COLOR.body, padding: "24px 0" },
       "今回は配信する記事がありませんでした。",
     );
-    return root(header, empty, nextBox, footer);
+    return root(header, empty, footer);
   }
 
-  const topSection = h(
-    "div",
-    { display: "flex", gap: 28, borderBottom: `1px solid ${COLOR.ink}`, paddingBottom: 28 },
-    h(
-      "div",
-      {
-        display: "flex",
-        flexShrink: 0,
-        width: 72,
-        height: 72,
-        borderRadius: 36,
-        background: COLOR.accent,
-        color: COLOR.paper,
-        alignItems: "center",
-        justifyContent: "center",
-        fontFamily: SERIF,
-        fontSize: 40,
-        fontWeight: 900,
-      },
-      "1",
-    ),
-    h(
-      "div",
-      { display: "flex", flexDirection: "column", gap: 12, flex: 1, minWidth: 0 },
-      h(
-        "span",
-        { fontSize: 16, fontWeight: 700, color: COLOR.accent, letterSpacing: "0.08em" },
-        `${topLabel(edition.name)} · ${sectionLabel(top, input.topics)}`,
-      ),
-      h("span", { fontFamily: SERIF, fontWeight: 900, fontSize: 44, lineHeight: 1.3 }, top.headline),
-      ...(top.summary ? [h("span", { fontSize: 22, lineHeight: 1.7, color: COLOR.body }, top.summary)] : []),
-      metaNode(top, 16),
-    ),
-  );
+  const columnEntries = rest.filter((e) => e.item.slot !== "wildcard");
+  const wildcards = rest.filter((e) => e.item.slot === "wildcard");
 
   // 番号順に左の列から詰め、2列の高さがおおよそそろうところで右の列に移る。
-  // 同じ話題が右の列に続くときは、見出しに「（続き）」を付ける
-  const entries = rest.map((item, index) => ({ item, number: index + 2, label: sectionLabel(item, input.topics) }));
-  const [left, right] = splitColumns(entries, (e) => estimateHeight(e.item));
-  const leftNodes = sectionNodes(left, null);
-  const rightNodes = sectionNodes(right, left.at(-1)?.label ?? null);
-  const leftHeight = left.reduce((sum, e) => sum + estimateHeight(e.item), 0);
-  const rightHeight = right.reduce((sum, e) => sum + estimateHeight(e.item), 0);
-  (rightHeight <= leftHeight ? rightNodes : leftNodes).push(nextBox);
-  const columns = [leftNodes, rightNodes];
+  // 話題が1つしかないときは、話題の見出しを付けない
+  const showLabels = new Set(columnEntries.map((e) => e.label)).size > 1;
+  const [left, right] = splitColumns(columnEntries, (e) => estimateHeight(e.item));
+  const columns = [sectionNodes(left, null, showLabels), sectionNodes(right, left.at(-1)?.label ?? null, showLabels)];
 
-  const body = h(
-    "div",
-    { display: "flex", gap: 48 },
-    ...columns.map((nodes) =>
-      h("div", { display: "flex", flexDirection: "column", gap: 36, flex: 1, minWidth: 0 }, ...nodes),
-    ),
-  );
-
-  return root(header, topSection, body, footer);
+  const children: ImageNode[] = [header, topNode(top.item, top.label)];
+  if (columnEntries.length > 0) {
+    children.push(
+      h(
+        "div",
+        { display: "flex", gap: 48 },
+        ...columns.map((nodes) =>
+          h("div", { display: "flex", flexDirection: "column", gap: 40, flex: 1, minWidth: 0 }, ...nodes),
+        ),
+      ),
+    );
+  }
+  children.push(...wildcards.map((e) => wildcardNode(e.item, e.number)), footer);
+  return root(...children);
 }
 
 function root(...children: ImageNode[]): ImageNode {
@@ -188,7 +103,7 @@ function root(...children: ImageNode[]): ImageNode {
     {
       display: "flex",
       flexDirection: "column",
-      gap: 32,
+      gap: 40,
       width: IMAGE_WIDTH,
       boxSizing: "border-box",
       padding: 56,
@@ -197,6 +112,130 @@ function root(...children: ImageNode[]): ImageNode {
       fontFamily: SANS,
     },
     ...children,
+  );
+}
+
+/** 日付の行と、題字・刊の印・本数の行 */
+function headerNode(input: DigestImageInput, count: number): ImageNode {
+  const { edition } = input;
+  return h(
+    "div",
+    { display: "flex", flexDirection: "column", gap: 12 },
+    h(
+      "div",
+      { display: "flex", justifyContent: "space-between", fontSize: 20, color: COLOR.sub },
+      h("span", {}, edition.dateLabel),
+      h("span", {}, `${DELIVERY_TIME[edition.name]} 配信`),
+    ),
+    h(
+      "div",
+      {
+        display: "flex",
+        justifyContent: "space-between",
+        alignItems: "center",
+        borderTop: `4px solid ${COLOR.ink}`,
+        borderBottom: `1px solid ${COLOR.ink}`,
+        padding: "16px 0 14px",
+        gap: 24,
+      },
+      h(
+        "span",
+        { fontFamily: SERIF, fontWeight: 900, fontSize: 64, lineHeight: 1, letterSpacing: "0.01em" },
+        input.title,
+      ),
+      h(
+        "div",
+        { display: "flex", alignItems: "center", gap: 16, flexShrink: 0 },
+        h(
+          "span",
+          {
+            fontFamily: SERIF,
+            fontWeight: 900,
+            fontSize: 44,
+            lineHeight: 1,
+            color: COLOR.paper,
+            background: COLOR.accent,
+            padding: "10px 14px 12px",
+          },
+          edition.name,
+        ),
+        h("span", { fontSize: 24, fontWeight: 700 }, `${count}本`),
+      ),
+    ),
+  );
+}
+
+/** 奥付。番号の使い方、次回の配信、「良い」が多いソース、件数 */
+function footerNode(input: DigestImageInput, hasItems: boolean): ImageNode {
+  const favorites = input.favoriteSources ?? [];
+  const { stats } = input;
+  const counts = [
+    `収集 ${stats.collected}`,
+    ...(stats.merged > 0 ? [`重複まとめ ${stats.merged}`] : []),
+    ...(stats.excluded > 0 ? [`除外 ${stats.excluded}`] : []),
+  ].join(" · ");
+  const line = (text: string, style: Record<string, string | number> = {}) => h("span", style, text);
+  return h(
+    "div",
+    {
+      display: "flex",
+      flexDirection: "column",
+      gap: 6,
+      borderTop: `4px double ${COLOR.ink}`,
+      paddingTop: 18,
+      fontSize: 18,
+      lineHeight: 1.6,
+      color: COLOR.sub,
+    },
+    ...(hasItems ? [line("番号は上のリンク一覧と同じです。良かった記事には、同じ番号のリアクションを付けてください")] : []),
+    line(`次回 ${nextDeliveryLabel(input.edition.name)}`, { color: COLOR.ink, fontWeight: 700 }),
+    ...(favorites.length > 0 ? [line(`「良い」が多いソース：${favorites.join("、")}`)] : []),
+    h(
+      "div",
+      { display: "flex", justifyContent: "space-between", color: COLOR.meta, fontSize: 16 },
+      h("span", {}, counts),
+      h("span", {}, "Miniflux · 自動生成"),
+    ),
+  );
+}
+
+function topNode(item: DigestItem, label: string): ImageNode {
+  return h(
+    "div",
+    { display: "flex", gap: 28, borderBottom: `1px solid ${COLOR.ink}`, paddingBottom: 32 },
+    badge(1, { size: 72, fontSize: 40, fill: COLOR.accent, serif: true }),
+    h(
+      "div",
+      { display: "flex", flexDirection: "column", gap: 14, flex: 1, minWidth: 0 },
+      phrases(item.headline, { fontFamily: SERIF, fontWeight: 900, fontSize: 46, lineHeight: 1.3 }),
+      ...(item.summary
+        ? [h("span", { fontSize: 23, lineHeight: 1.7, color: COLOR.body }, clip(item.summary, WIDE_SUMMARY_CHARS))]
+        : []),
+      metaNode(item, 18, label),
+    ),
+  );
+}
+
+/** ひとこと枠。関心の外から選んだ記事なので、地の色と見出しで他の記事と分ける */
+function wildcardNode(item: DigestItem, number: number): ImageNode {
+  return h(
+    "div",
+    { display: "flex", flexDirection: "column", gap: 16, background: COLOR.tint, padding: "24px 28px 28px" },
+    h("span", { fontSize: 20, fontWeight: 700, color: COLOR.ink }, `${WILDCARD_LABEL} — 関心の外から1本`),
+    h(
+      "div",
+      { display: "flex", gap: 18 },
+      badge(number, { size: 48, fontSize: 24, fill: COLOR.ink }),
+      h(
+        "div",
+        { display: "flex", flexDirection: "column", gap: 10, flex: 1, minWidth: 0 },
+        phrases(item.headline, { fontFamily: SERIF, fontWeight: 700, fontSize: 32, lineHeight: 1.4 }),
+        ...(item.summary
+          ? [h("span", { fontSize: 21, lineHeight: 1.6, color: COLOR.body }, clip(item.summary, WIDE_SUMMARY_CHARS))]
+          : []),
+        metaNode(item, 17, null, COLOR.sub),
+      ),
+    ),
   );
 }
 
@@ -217,17 +256,21 @@ export function splitColumns<T>(entries: T[], heightOf: (entry: T) => number): [
   return [entries.slice(0, index), entries.slice(index)];
 }
 
-/** 記事1本が画像の中で占める高さの目安（px）。列の振り分けにだけ使う */
+/** 記事1本が列の中で占める高さの目安（px）。列の振り分けにだけ使う */
 function estimateHeight(item: DigestItem): number {
-  const headlineLines = Math.ceil(Array.from(item.headline).length / 16);
-  const summaryLines = item.summary ? Math.ceil(Array.from(item.summary).length / 22) : 0;
-  return headlineLines * 36 + summaryLines * 29 + 24 + 36;
+  const headlineLines = Math.ceil(Array.from(item.headline).length / 11);
+  const summaryChars = item.summary ? Math.min(Array.from(item.summary).length, COLUMN_SUMMARY_CHARS) : 0;
+  return headlineLines * 45 + Math.ceil(summaryChars / 18) * 34 + 26 + 16 + 40;
 }
 
-/** 列の中の記事を、話題ごとのまとまりにする。continuedLabel と同じ話題で始まるときは「（続き）」を付ける */
+/**
+ * 列の中の記事を、話題ごとのまとまりにする。
+ * 左の列から同じ話題が続くとき（continuedLabel と同じ）は、話題名を繰り返さず罫線だけにする
+ */
 function sectionNodes(
   entries: { item: DigestItem; number: number; label: string }[],
   continuedLabel: string | null,
+  showLabels: boolean,
 ): ImageNode[] {
   const sections: { label: string; items: { item: DigestItem; number: number }[] }[] = [];
   for (const { item, number, label } of entries) {
@@ -235,26 +278,36 @@ function sectionNodes(
     if (last && last.label === label) last.items.push({ item, number });
     else sections.push({ label, items: [{ item, number }] });
   }
-  return sections.map((section, index) =>
-    sectionNode(index === 0 && section.label === continuedLabel ? `${section.label}（続き）` : section.label, section.items),
-  );
+  return sections.map((section, index) => {
+    const continued = index === 0 && section.label === continuedLabel;
+    return sectionNode(showLabels ? (continued ? "rule" : section.label) : null, section.items);
+  });
 }
 
-function sectionNode(label: string, items: { item: DigestItem; number: number }[]): ImageNode {
+/** heading が話題名なら見出し付き、"rule" なら罫線だけ、null なら見出しなしで並べる */
+function sectionNode(heading: string | null, items: { item: DigestItem; number: number }[]): ImageNode {
+  const head =
+    heading === null
+      ? []
+      : heading === "rule"
+        ? [h("div", { display: "flex", borderBottom: `2px solid ${COLOR.ink}`, marginTop: 35 })]
+        : [
+            h(
+              "span",
+              {
+                fontSize: 20,
+                fontWeight: 700,
+                letterSpacing: "0.08em",
+                borderBottom: `2px solid ${COLOR.ink}`,
+                paddingBottom: 6,
+              },
+              heading,
+            ),
+          ];
   return h(
     "div",
-    { display: "flex", flexDirection: "column", gap: 20 },
-    h(
-      "span",
-      {
-        fontSize: 18,
-        fontWeight: 700,
-        letterSpacing: "0.1em",
-        borderBottom: `2px solid ${COLOR.ink}`,
-        paddingBottom: 6,
-      },
-      label,
-    ),
+    { display: "flex", flexDirection: "column", gap: 24 },
+    ...head,
     ...items.map(({ item, number }) => articleNode(item, number)),
   );
 }
@@ -263,40 +316,66 @@ function articleNode(item: DigestItem, number: number): ImageNode {
   return h(
     "div",
     { display: "flex", gap: 16 },
-    h(
-      "div",
-      {
-        display: "flex",
-        flexShrink: 0,
-        width: 40,
-        height: 40,
-        borderRadius: 20,
-        border: `2px solid ${COLOR.accent}`,
-        color: COLOR.accent,
-        alignItems: "center",
-        justifyContent: "center",
-        fontWeight: 700,
-        fontSize: 20,
-      },
-      String(number),
-    ),
+    badge(number, { size: 48, fontSize: 24 }),
     h(
       "div",
       { display: "flex", flexDirection: "column", gap: 8, flex: 1, minWidth: 0 },
-      h("span", { fontFamily: SERIF, fontWeight: 700, fontSize: 26, lineHeight: 1.4 }, item.headline),
-      ...(item.summary ? [h("span", { fontSize: 18, lineHeight: 1.6, color: COLOR.body }, item.summary)] : []),
-      metaNode(item, 14),
+      phrases(item.headline, { fontFamily: SERIF, fontWeight: 700, fontSize: 32, lineHeight: 1.4 }),
+      ...(item.summary
+        ? [h("span", { fontSize: 21, lineHeight: 1.6, color: COLOR.body }, clip(item.summary, COLUMN_SUMMARY_CHARS))]
+        : []),
+      metaNode(item, 17, null),
     ),
   );
 }
 
-/** ソース名と関連件数。関連件数は途中で折り返さない */
-function metaNode(item: DigestItem, fontSize: number): ImageNode {
-  const related = item.relatedEntryIds.length;
+/** 番号の丸。fill を渡すと塗りつぶし、渡さなければ赤い線の丸 */
+function badge(
+  number: number,
+  { size, fontSize, fill, serif = false }: { size: number; fontSize: number; fill?: string; serif?: boolean },
+): ImageNode {
   return h(
     "div",
-    { display: "flex", flexWrap: "wrap", fontSize, color: COLOR.meta },
-    h("span", {}, item.source),
-    ...(related > 0 ? [h("span", { whiteSpace: "nowrap" }, `\u00a0· 関連 +${related}件`)] : []),
+    {
+      display: "flex",
+      flexShrink: 0,
+      width: size,
+      height: size,
+      borderRadius: size / 2,
+      alignItems: "center",
+      justifyContent: "center",
+      fontWeight: serif ? 900 : 700,
+      fontFamily: serif ? SERIF : SANS,
+      fontSize,
+      ...(fill ? { background: fill, color: COLOR.paper } : { border: `2px solid ${COLOR.accent}`, color: COLOR.accent }),
+    },
+    String(number),
+  );
+}
+
+/** 見出しを文節ごとに区切り、文節の途中で改行しないようにする */
+function phrases(text: string, style: Record<string, string | number>): ImageNode {
+  return h(
+    "div",
+    { display: "flex", flexWrap: "wrap", ...style },
+    ...parser.parse(text).map((phrase) => h("span", { whiteSpace: "pre" }, phrase)),
+  );
+}
+
+/** 長い文を max 文字で切り、末尾に「…」を付ける */
+function clip(text: string, max: number): string {
+  const chars = Array.from(text);
+  return chars.length <= max ? text : `${chars.slice(0, max - 1).join("")}…`;
+}
+
+/** 話題名（トップ記事だけ）・ソース名・関連件数。ソース名が長ければ1行に収めて省略する */
+function metaNode(item: DigestItem, fontSize: number, label: string | null, color = COLOR.meta): ImageNode {
+  const related = item.relatedEntryIds.length;
+  const parts = [...(label ? [label] : []), item.source].join(" · ");
+  return h(
+    "div",
+    { display: "flex", fontSize, color, minWidth: 0 },
+    h("span", { overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", flexShrink: 1, minWidth: 0 }, parts),
+    ...(related > 0 ? [h("span", { whiteSpace: "nowrap", flexShrink: 0 }, ` · 関連 +${related}件`)] : []),
   );
 }

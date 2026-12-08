@@ -72,6 +72,8 @@ export const FeederConfigSchema = z.object({
       minQuality: z.number().int().min(0).max(10).default(7),
     })
     .prefault({}),
+  /** ソース名の短い呼び名。キーは Miniflux のフィード名。画像とテキストの表示にだけ使う */
+  sourceNames: z.record(z.string(), z.string().min(1)).default({}),
   rules: z
     .object({
       /** タイトルがこの正規表現に当たる記事は、採点せずに除外する */
