@@ -1,0 +1,15 @@
+{
+  "interests": "Web系エンジニア。AWSを中心としたクラウドとインフラ運用、TypeScriptとVue/Nuxtのフロントエンド開発に関心がある。趣味で電子音楽の制作、DJ、マシンライブをしており、機材やソフトの情報も追っている。一次情報や具体的な技術内容を重視し、広告色の強い記事や浅いまとめ記事には関心が低い。",
+  "topics": [
+    { "id": "infra", "label": "インフラ・クラウド", "description": "AWS、VPS、コンテナ、データベース、運用" },
+    { "id": "frontend", "label": "フロントエンド", "description": "TypeScript、Vue、Nuxt、Webの標準技術" },
+    { "id": "music", "label": "電子音楽・機材", "description": "音楽制作、DJ、シンセサイザー、サンプラー、プラグイン" }
+  ],
+  "digest": {
+    "maxItems": 8,
+    "minRelevance": 5,
+    "maxClickbait": 4,
+    "lookbackHours": 24,
+    "duplicateThreshold": 0.5
+  }
+}

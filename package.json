@@ -12,10 +12,13 @@
     "start": "node dist/main.js",
     "dev": "tsx src/main.ts",
     "typecheck": "tsc --noEmit",
-    "test": "vitest run --passWithNoTests"
+    "test": "vitest run",
+    "fonts": "sh scripts/fetch-fonts.sh"
   },
   "dependencies": {
+    "@resvg/resvg-js": "^2.6.2",
     "pg": "^8.23.1",
+    "satori": "^0.64.3",
     "zod": "^4.6.7"
   },
   "devDependencies": {

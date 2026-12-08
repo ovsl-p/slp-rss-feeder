@@ -29,3 +29,68 @@ sudo tailscale serve --bg 8080
 ```
 
 `.env` の `MINIFLUX_BASE_URL` は Tailscale で開くときの URL にしてください。配信する記事リンクもこの URL から作ります。
+
+### 2. バッチジョブを設定する
+
+1. Miniflux にログインしてフィードを登録し、「設定 > API キー」でキーを発行して `.env` の `MINIFLUX_API_KEY` に入れる
+2. `.env` に LLM の API キー（`LLM_API_KEY`）と Discord の送り先を入れる。送り先は次のどちらか一方
+   - Webhook で送る: `DISCORD_WEBHOOK_URL`
+   - 既存の Bot として送る: `DISCORD_BOT_TOKEN` と `DISCORD_CHANNEL_ID`（Bot に送り先チャンネルの「メッセージを送信」の権限が必要）
+3. 設定ファイルを用意する
+
+   ```sh
+   cp config.example.json config.json   # 関心・話題・しきい値を書き換える
+   ```
+
+4. ビルドして、送信せずに試す
+
+   ```sh
+   npm ci
+   npm run fonts   # ダイジェスト画像のフォント（Noto Sans JP / Noto Serif JP、約22MB）を ./fonts に取得
+   npm run build
+   set -a; . ./.env; set +a
+   node dist/main.js --dry-run --image-out digest.png
+   ```
+
+   `--dry-run` は新着の取得と採点まで行い、Discord には送らずにメッセージを表示します。`--image-out` を付けると、ダイジェスト画像をそのパスに保存します。配信済みの記録も付けないので、何度でも試せます。
+
+### 3. systemd timer で1日3回動かす
+
+`deploy/systemd/` のユニットの `User` とパスを環境に合わせて書き換えてから登録します。
+
+```sh
+sudo cp deploy/systemd/slp-rss-feeder.{service,timer} /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemctl enable --now slp-rss-feeder.timer
+systemctl list-timers slp-rss-feeder.timer   # 次回の起動時刻を確認
+sudo systemctl start slp-rss-feeder.service  # 今すぐ1回動かす
+journalctl -u slp-rss-feeder.service -e      # ログを見る
+```
+
+## 設定ファイル（config.json）
+
+| キー | 内容 |
+| --- | --- |
+| `interests` | 採点の基準にする、自分の関心の説明 |
+| `topics` | ダイジェストの話題の分け方。この順に並ぶ |
+| `digest.maxItems` | 1回に載せる最大件数（既定 8） |
+| `digest.minRelevance` | 載せる記事の関心度の下限（0〜10、既定 5） |
+| `digest.maxClickbait` | これを超える煽り度の記事は除外（0〜10、既定 4） |
+| `digest.lookbackHours` | これより古い記事は載せない（既定 24時間） |
+| `digest.duplicateThreshold` | 見出しの類似度がこれ以上なら同じ話題としてまとめる（0〜1、既定 0.5） |
+| `rules.blockTitlePatterns` | タイトルがこの正規表現に当たる記事は採点せずに除外（省略時は `src/rules.ts` の既定値） |
+
+## 処理の流れ
+
+1. Miniflux の API から前回以降の新着を取り、`feeder` データベースに保存する。タイトルがルールに当たった記事は除外の印を付ける
+2. まだ採点していない記事を LLM で採点する（関心度・煽り度・話題・中立な見出し・要約）
+3. 煽り度の高い記事を除き、関心度の高い順に選ぶ。URL が同じ記事（追跡用パラメータなどを除いて比べる）と、見出しの似た記事は1件にまとめる
+4. 新聞風の画像（横1080px）と番号付きリンクを Discord に送り、今回検討した記事に配信済みの印を付ける。選ばれなかった記事も次回には持ち越さない。採点に失敗した記事だけ次回に再採点する。画像を作れないとき（フォントがないなど）は、要約入りのテキストだけを送る
+
+## 開発
+
+```sh
+npm run typecheck
+npm test
+npm run dev -- --dry-run   # tsx でビルドせずに動かす
+```
