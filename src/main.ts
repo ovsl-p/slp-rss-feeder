@@ -1,6 +1,6 @@
 import { parseArgs } from "node:util";
 import { mapLimit } from "./concurrency.js";
-import { loadEnv, loadFeederConfig } from "./config.js";
+import { discordTargetFrom, loadEnv, loadFeederConfig } from "./config.js";
 import { FeederDb } from "./db.js";
 import { postToDiscord } from "./discord.js";
 import { editionFor } from "./edition.js";
@@ -23,6 +23,7 @@ const DIGEST_TITLE = "Oversleep Times";
  */
 async function run(options: { dryRun: boolean }): Promise<void> {
   const env = loadEnv();
+  const discord = discordTargetFrom(env);
   const config = await loadFeederConfig(env.FEEDER_CONFIG);
   const now = new Date();
   const lookbackStart = new Date(now.getTime() - config.digest.lookbackHours * 3600_000);
@@ -96,14 +97,15 @@ async function run(options: { dryRun: boolean }): Promise<void> {
       log("検討した記事がないため送信しません");
       return;
     }
-    const webhookUrl = env.DISCORD_WEBHOOK_URL;
-    if (selection.items.length > 0 && !webhookUrl) throw new Error("DISCORD_WEBHOOK_URL が設定されていません");
+    if (selection.items.length > 0 && !discord) {
+      throw new Error("Discord の送り先がありません。DISCORD_WEBHOOK_URL か DISCORD_BOT_TOKEN と DISCORD_CHANNEL_ID を設定してください");
+    }
     const digestId = await db.recordDigest(edition.name, handled, selection.items.length, async () => {
       if (selection.items.length === 0) {
         log("掲載する記事がないため送信しません");
         return;
       }
-      await postToDiscord(webhookUrl!, message);
+      await postToDiscord(discord!, message);
     });
     log(`${edition.name}を記録（digest=${digestId}, 掲載 ${selection.items.length}件, 検討 ${handled.length}件）`);
   } finally {

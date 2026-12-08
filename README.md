@@ -33,7 +33,9 @@ sudo tailscale serve --bg 8080
 ### 2. バッチジョブを設定する
 
 1. Miniflux にログインしてフィードを登録し、「設定 > API キー」でキーを発行して `.env` の `MINIFLUX_API_KEY` に入れる
-2. `.env` に LLM の API キー（`LLM_API_KEY`）と Discord の Webhook URL（`DISCORD_WEBHOOK_URL`）を入れる
+2. `.env` に LLM の API キー（`LLM_API_KEY`）と Discord の送り先を入れる。送り先は次のどちらか一方
+   - Webhook で送る: `DISCORD_WEBHOOK_URL`
+   - 既存の Bot として送る: `DISCORD_BOT_TOKEN` と `DISCORD_CHANNEL_ID`（Bot に送り先チャンネルの「メッセージを送信」の権限が必要）
 3. 設定ファイルを用意する
 
    ```sh

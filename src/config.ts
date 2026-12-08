@@ -2,6 +2,11 @@ import { readFile } from "node:fs/promises";
 import { z } from "zod";
 import { DEFAULT_BLOCK_TITLE_PATTERNS } from "./rules.js";
 
+/** 空文字の環境変数（`KEY=` と書いただけのもの）は未設定として扱う。 */
+function emptyAsUndefined<T extends z.ZodType>(schema: T) {
+  return z.preprocess((v) => (v === "" ? undefined : v), schema);
+}
+
 /** 環境変数（秘密情報や接続先）。 */
 const EnvSchema = z.object({
   MINIFLUX_API_URL: z.url(),
@@ -12,7 +17,9 @@ const EnvSchema = z.object({
   LLM_API_KEY: z.string().min(1),
   LLM_MODEL: z.string().min(1),
   LLM_CONCURRENCY: z.coerce.number().int().min(1).max(16).default(4),
-  DISCORD_WEBHOOK_URL: z.url().optional(),
+  DISCORD_WEBHOOK_URL: emptyAsUndefined(z.url().optional()),
+  DISCORD_BOT_TOKEN: emptyAsUndefined(z.string().optional()),
+  DISCORD_CHANNEL_ID: emptyAsUndefined(z.string().regex(/^\d+$/, "数字のチャンネル ID を指定してください").optional()),
   FEEDER_CONFIG: z.string().default("./config.json"),
 });
 
@@ -58,6 +65,28 @@ export function loadEnv(source: NodeJS.ProcessEnv = process.env): Env {
     throw new Error(`環境変数が不正です:\n${z.prettifyError(result.error)}`);
   }
   return result.data;
+}
+
+/** Discord の送り先。Webhook か、Bot として指定チャンネルに投稿するか。 */
+export type DiscordTarget =
+  | { kind: "webhook"; url: string }
+  | { kind: "bot"; token: string; channelId: string };
+
+/**
+ * 環境変数から Discord の送り先を決める。何も設定されていなければ null。
+ * Webhook と Bot の両方が設定されている場合や、Bot の設定が片方だけの場合は例外にする。
+ */
+export function discordTargetFrom(env: Pick<Env, "DISCORD_WEBHOOK_URL" | "DISCORD_BOT_TOKEN" | "DISCORD_CHANNEL_ID">): DiscordTarget | null {
+  const { DISCORD_WEBHOOK_URL: url, DISCORD_BOT_TOKEN: token, DISCORD_CHANNEL_ID: channelId } = env;
+  const usesBot = token !== undefined || channelId !== undefined;
+  if (url && usesBot) {
+    throw new Error("DISCORD_WEBHOOK_URL と DISCORD_BOT_TOKEN / DISCORD_CHANNEL_ID は、どちらか一方だけを設定してください");
+  }
+  if (usesBot) {
+    if (!token || !channelId) throw new Error("Bot で投稿するには DISCORD_BOT_TOKEN と DISCORD_CHANNEL_ID の両方が必要です");
+    return { kind: "bot", token, channelId };
+  }
+  return url ? { kind: "webhook", url } : null;
 }
 
 export async function loadFeederConfig(path: string): Promise<FeederConfig> {

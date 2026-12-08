@@ -1,12 +1,31 @@
+import type { DiscordTarget } from "./config.js";
+
 /** メッセージにリンクのプレビューを付けない */
 const SUPPRESS_EMBEDS = 1 << 2;
 
-/** Discord の Webhook にメッセージを送る。レート制限にかかったら1回だけ待って再送する。 */
-export async function postToDiscord(webhookUrl: string, content: string): Promise<void> {
+const DISCORD_API = "https://discord.com/api/v10";
+
+/** 送り先ごとの、リクエストの URL とヘッダー。 */
+function requestFor(target: DiscordTarget): { url: string; headers: Record<string, string> } {
+  const headers: Record<string, string> = { "Content-Type": "application/json" };
+  if (target.kind === "webhook") return { url: target.url, headers };
+  return {
+    url: `${DISCORD_API}/channels/${target.channelId}/messages`,
+    headers: { ...headers, Authorization: `Bot ${target.token}` },
+  };
+}
+
+/**
+ * Discord にメッセージを送る。Webhook か、Bot として指定チャンネルに投稿する。
+ * レート制限にかかったら1回だけ待って再送する。
+ */
+export async function postToDiscord(target: DiscordTarget, content: string): Promise<void> {
+  const { url, headers } = requestFor(target);
+  const label = target.kind === "webhook" ? "Discord Webhook" : "Discord Bot";
   for (let attempt = 0; ; attempt++) {
-    const res = await fetch(webhookUrl, {
+    const res = await fetch(url, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers,
       body: JSON.stringify({
         content,
         flags: SUPPRESS_EMBEDS,
@@ -20,7 +39,7 @@ export async function postToDiscord(webhookUrl: string, content: string): Promis
       continue;
     }
     if (!res.ok) {
-      throw new Error(`Discord Webhook ${res.status} ${res.statusText}: ${(await res.text()).slice(0, 500)}`);
+      throw new Error(`${label} ${res.status} ${res.statusText}: ${(await res.text()).slice(0, 500)}`);
     }
     return;
   }
