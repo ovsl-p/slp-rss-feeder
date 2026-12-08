@@ -33,11 +33,6 @@ const COLOR = {
 };
 const SANS = "Noto Sans JP";
 
-/** 2列の記事の要約は、この文字数で切る（21px で2行ほど） */
-const COLUMN_SUMMARY_CHARS = 38;
-/** トップ記事とひとこと枠の要約は、この文字数で切る（3行ほど） */
-const WIDE_SUMMARY_CHARS = 108;
-
 /** これより長い文節は、見出しの中で途中の改行を許す */
 const LONG_PHRASE_CHARS = 16;
 
@@ -209,7 +204,7 @@ function topNode(item: DigestItem, label: string): ImageNode {
       { display: "flex", flexDirection: "column", gap: 14, flex: 1, minWidth: 0 },
       phrases(item.headline, { fontWeight: 900, fontSize: 46, lineHeight: 1.3 }),
       ...(item.summary
-        ? [h("span", { fontSize: 23, lineHeight: 1.7, color: COLOR.body, wordBreak: "break-word" }, clip(item.summary, WIDE_SUMMARY_CHARS))]
+        ? [h("span", { fontSize: 23, lineHeight: 1.7, color: COLOR.body, wordBreak: "break-word" }, item.summary)]
         : []),
       metaNode(item, 18, label),
     ),
@@ -231,7 +226,7 @@ function wildcardNode(item: DigestItem, number: number): ImageNode {
         { display: "flex", flexDirection: "column", gap: 10, flex: 1, minWidth: 0 },
         phrases(item.headline, { fontWeight: 700, fontSize: 32, lineHeight: 1.4 }),
         ...(item.summary
-          ? [h("span", { fontSize: 21, lineHeight: 1.6, color: COLOR.body, wordBreak: "break-word" }, clip(item.summary, WIDE_SUMMARY_CHARS))]
+          ? [h("span", { fontSize: 21, lineHeight: 1.6, color: COLOR.body, wordBreak: "break-word" }, item.summary)]
           : []),
         metaNode(item, 17, null, COLOR.sub),
       ),
@@ -262,7 +257,7 @@ const SECTION_LABEL_HEIGHT = 61;
 /** 記事1本が列の中で占める高さの目安（px）。列の振り分けにだけ使う */
 function estimateHeight(item: DigestItem): number {
   const headlineLines = Math.ceil(Array.from(item.headline).length / 11);
-  const summaryChars = item.summary ? Math.min(Array.from(item.summary).length, COLUMN_SUMMARY_CHARS) : 0;
+  const summaryChars = item.summary ? Array.from(item.summary).length : 0;
   return headlineLines * 45 + Math.ceil(summaryChars / 18) * 34 + 26 + 16 + 40;
 }
 
@@ -325,7 +320,7 @@ function articleNode(item: DigestItem, number: number): ImageNode {
       { display: "flex", flexDirection: "column", gap: 8, flex: 1, minWidth: 0 },
       phrases(item.headline, { fontWeight: 700, fontSize: 32, lineHeight: 1.4 }),
       ...(item.summary
-        ? [h("span", { fontSize: 21, lineHeight: 1.6, color: COLOR.body, wordBreak: "break-word" }, clip(item.summary, COLUMN_SUMMARY_CHARS))]
+        ? [h("span", { fontSize: 21, lineHeight: 1.6, color: COLOR.body, wordBreak: "break-word" }, item.summary)]
         : []),
       metaNode(item, 17, null),
     ),
@@ -369,12 +364,6 @@ function phrases(text: string, style: Record<string, string | number>): ImageNod
         h("span", Array.from(phrase).length > LONG_PHRASE_CHARS ? { wordBreak: "break-all" } : { whiteSpace: "pre" }, phrase),
       ),
   );
-}
-
-/** 長い文を max 文字で切り、末尾に「…」を付ける */
-function clip(text: string, max: number): string {
-  const chars = Array.from(text);
-  return chars.length <= max ? text : `${chars.slice(0, max - 1).join("")}…`;
 }
 
 /** 話題名（トップ記事だけ）・ソース名・関連件数。ソース名が長ければ1行に収めて省略する */
