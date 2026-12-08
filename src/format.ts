@@ -80,7 +80,7 @@ function render(input: FormatInput, items: DigestItem[], summaries: number): str
   const { edition, stats } = input;
   const lines: string[] = [
     `## ${escapeMarkdown(input.title)} ${edition.name}`,
-    `-# ${edition.dateLabel} ${edition.timeLabel} · 収集 ${stats.collected}件 · 重複まとめ ${stats.merged}件 · 除外 ${stats.excluded}件`,
+    `-# ${edition.dateLabel} ${edition.timeLabel} · ${countsLabel(stats)} · 画像を作れなかったため、テキストで送っています`,
   ];
 
   if (items.length === 0) {
@@ -118,8 +118,8 @@ export function formatLinks(input: FormatInput): string {
   const ordered = orderItems(input.items, input.topics);
   const head = `**${escapeMarkdown(input.title)} ${input.edition.name} · ${ordered.length}本**`;
   const foot = input.feedback
-    ? "-# 各リンクは Miniflux の記事ページ。良かった記事には、このメッセージに番号のリアクションを付けてください"
-    : "-# 各リンクは Miniflux の記事ページ";
+    ? "-# 番号は画像と同じです。良かった記事はこのメッセージに、いまいちだった記事は次のメッセージに、同じ番号のリアクションを付けてください"
+    : "-# 番号は画像と同じです。リンクを押すと Miniflux の記事ページが開きます";
   const links = ordered.map(
     (item, index) =>
       `${circled(index + 1)} [${escapeMarkdown(item.headline)}](<${entryUrl(input.minifluxBaseUrl, item.feedId, item.entryId)}>)` +
@@ -133,11 +133,36 @@ export function formatLinks(input: FormatInput): string {
 }
 
 /**
- * 掲載する記事がなかったときの1行。例: 「**Oversleep Times 朝刊** · 72件を確認、該当なし。次回 12:00 昼刊」
+ * 掲載する記事がなかったときの1行。例: 「**Oversleep Times 朝刊** · 72件を確認しましたが、載せる基準に届く記事はありませんでした。次回 12:00 昼刊」
  */
 export function formatEmpty(input: Pick<FormatInput, "title" | "edition" | "stats">): string {
-  return `**${escapeMarkdown(input.title)} ${input.edition.name}** · ${input.stats.collected}件を確認、該当なし。次回 ${nextDeliveryLabel(input.edition.name)}`;
+  return `**${escapeMarkdown(input.title)} ${input.edition.name}** · ${input.stats.collected}件を確認しましたが、載せる基準に届く記事はありませんでした。次回 ${nextDeliveryLabel(input.edition.name)}`;
 }
 
 /** 「いまいち」を受け付けるメッセージ。ダイジェストの直後に送る */
-export const DISLIKE_PROMPT = "-# いまいちだった記事には、このメッセージに番号のリアクションを付けてください";
+export const DISLIKE_PROMPT = "-# いまいちだった記事は、このメッセージに番号のリアクションを付けてください（番号は上のダイジェストと同じ）";
+
+/**
+ * 記事をどう選んだかの1行。0件の項目は省く。
+ * 例: 「72件から選びました · 似た記事2件をまとめました · 10件を除外（タイトルの条件・煽り度）」
+ */
+export function countsLabel(stats: DigestStats): string {
+  return [
+    `${stats.collected}件から選びました`,
+    ...(stats.merged > 0 ? [`似た記事${stats.merged}件をまとめました`] : []),
+    ...(stats.excluded > 0 ? [`${stats.excluded}件を除外（タイトルの条件・煽り度）`] : []),
+  ].join(" · ");
+}
+
+/** 画像の代替テキスト（Discord の添付の説明、1024字まで）。題字・刊・本数と、番号付きの見出し */
+export function formatAltText(input: Pick<FormatInput, "title" | "edition" | "items" | "topics">): string {
+  const ordered = orderItems(input.items, input.topics);
+  let text = `${input.title} ${input.edition.dateLabel} ${input.edition.name}、${ordered.length}本。`;
+  for (const [index, item] of ordered.entries()) {
+    const line = `${index + 1}. ${item.headline}${item.slot === "wildcard" ? `（${WILDCARD_LABEL}）` : ""}。`;
+    if (Array.from(text + line).length > ALT_TEXT_MAX_LENGTH) break;
+    text += line;
+  }
+  return text;
+}
+const ALT_TEXT_MAX_LENGTH = 1024;

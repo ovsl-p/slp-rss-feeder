@@ -46,7 +46,7 @@ sudo tailscale serve --bg 8080
 
    ```sh
    npm ci
-   npm run fonts   # ダイジェスト画像のフォント（Noto Sans JP / Noto Serif JP、約22MB）を ./fonts に取得
+   npm run fonts   # ダイジェスト画像のフォント（Noto Sans JP の3つの太さ、約16MB）を ./fonts に取得
    npm run build
    set -a; . ./.env; set +a
    node dist/main.js --dry-run --image-out digest.png

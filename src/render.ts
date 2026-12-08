@@ -8,8 +8,7 @@ import { IMAGE_WIDTH, type ImageNode } from "./digest-image.js";
 const FONT_FILES: { file: string; name: string; weight: 400 | 700 | 900 }[] = [
   { file: "NotoSansJP-Regular.otf", name: "Noto Sans JP", weight: 400 },
   { file: "NotoSansJP-Bold.otf", name: "Noto Sans JP", weight: 700 },
-  { file: "NotoSerifJP-Bold.otf", name: "Noto Serif JP", weight: 700 },
-  { file: "NotoSerifJP-Black.otf", name: "Noto Serif JP", weight: 900 },
+  { file: "NotoSansJP-Black.otf", name: "Noto Sans JP", weight: 900 },
 ];
 
 export async function loadFonts(dir: string): Promise<Font[]> {

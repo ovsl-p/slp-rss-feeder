@@ -6,8 +6,8 @@ import { type DigestEntry, FeederDb, type SentMessages } from "./db.js";
 import { buildDigestImage } from "./digest-image.js";
 import { type Attachment, addReactions, type BotTarget, fetchReactions, type PostedMessage, postToDiscord } from "./discord.js";
 import { editionFor } from "./edition.js";
-import { favoriteSources, feedWeights, numberEmojis, reactedNumbers } from "./feedback.js";
-import { DISLIKE_PROMPT, type FormatInput, formatDigest, formatEmpty, formatLinks, orderItems } from "./format.js";
+import { favoriteSources, feedWeights, NUMBER_EMOJIS, numberEmojis, reactedNumbers } from "./feedback.js";
+import { DISLIKE_PROMPT, type FormatInput, formatAltText, formatDigest, formatEmpty, formatLinks, orderItems } from "./format.js";
 import { ChatClient } from "./llm.js";
 import { MinifluxClient } from "./miniflux.js";
 import { loadFonts, renderPng } from "./render.js";
@@ -92,7 +92,15 @@ async function run(options: { dryRun: boolean; imageOut?: string }): Promise<voi
 
     // 4. 選定と送信
     const candidates = await db.candidates(lookbackStart);
-    const selection = selectDigest(candidates, { ...config.digest, feedWeights: weights, wildcard: config.wildcard });
+    // リアクションは 🔟 までなので、フィードバックを受け付けるときは10本までにする
+    const maxItems = feedbackOn ? Math.min(config.digest.maxItems, NUMBER_EMOJIS.length) : config.digest.maxItems;
+    if (maxItems < config.digest.maxItems) log(`リアクションで評価できるよう、掲載は${maxItems}本までにします`);
+    const selection = selectDigest(candidates, {
+      ...config.digest,
+      maxItems,
+      feedWeights: weights,
+      wildcard: config.wildcard,
+    });
     const edition = editionFor(now);
     const sourceName = (source: string) => config.sourceNames[source] ?? source;
     const formatInput: FormatInput = {
@@ -112,7 +120,7 @@ async function run(options: { dryRun: boolean; imageOut?: string }): Promise<voi
     if (selection.items.length > 0) {
       try {
         const png = await renderPng(buildDigestImage(formatInput), await loadFonts(env.FONT_DIR));
-        image = { filename: "digest.png", contentType: "image/png", data: png };
+        image = { filename: "digest.png", contentType: "image/png", data: png, description: formatAltText(formatInput) };
       } catch (error) {
         log(`画像の生成に失敗したため、テキストだけを送ります: ${errorMessage(error)}`);
       }

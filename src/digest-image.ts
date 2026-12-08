@@ -1,7 +1,7 @@
 import { loadDefaultJapaneseParser } from "budoux";
 import type { Topic } from "./config.js";
 import { type Edition, DELIVERY_TIME, nextDeliveryLabel } from "./edition.js";
-import { type FormatInput, orderItems, sectionLabel, WILDCARD_LABEL } from "./format.js";
+import { countsLabel, type FormatInput, orderItems, sectionLabel, WILDCARD_LABEL } from "./format.js";
 import type { DigestItem, DigestStats } from "./select.js";
 
 /**
@@ -20,23 +20,26 @@ type ImageChild = ImageNode | string;
 /** 画像の横幅（px）。高さは中身に合わせて決まる */
 export const IMAGE_WIDTH = 1080;
 
+/** 黄みのない、わずかに青みのある白と墨。赤は刊の印とトップの番号だけに使う */
 const COLOR = {
-  paper: "#F5F1E8",
+  paper: "#F6F7F8",
   /** ひとこと枠の地の色 */
-  tint: "#EAE2D0",
-  ink: "#1C1A17",
-  body: "#2E2A25",
-  sub: "#4A453D",
-  meta: "#625B50",
-  accent: "#8C1D18",
+  tint: "#E6E9ED",
+  ink: "#16181B",
+  body: "#2A2D31",
+  sub: "#44484E",
+  meta: "#54595F",
+  accent: "#B3261E",
 };
-const SERIF = "Noto Serif JP";
 const SANS = "Noto Sans JP";
 
 /** 2列の記事の要約は、この文字数で切る（21px で2行ほど） */
 const COLUMN_SUMMARY_CHARS = 38;
 /** トップ記事とひとこと枠の要約は、この文字数で切る（3行ほど） */
 const WIDE_SUMMARY_CHARS = 108;
+
+/** これより長い文節は、見出しの中で途中の改行を許す */
+const LONG_PHRASE_CHARS = 16;
 
 const parser = loadDefaultJapaneseParser();
 
@@ -61,7 +64,7 @@ export function buildDigestImage(input: DigestImageInput): ImageNode {
   const numbered = ordered.map((item, index) => ({ item, number: index + 1, label: sectionLabel(item, input.topics) }));
   const [top, ...rest] = numbered;
   const header = headerNode(input, ordered.length);
-  const footer = footerNode(input, ordered.length > 0);
+  const footer = footerNode(input);
 
   if (!top) {
     const empty = h(
@@ -78,7 +81,13 @@ export function buildDigestImage(input: DigestImageInput): ImageNode {
   // 番号順に左の列から詰め、2列の高さがおおよそそろうところで右の列に移る。
   // 話題が1つしかないときは、話題の見出しを付けない
   const showLabels = new Set(columnEntries.map((e) => e.label)).size > 1;
-  const [left, right] = splitColumns(columnEntries, (e) => estimateHeight(e.item));
+  const heights = new Map(
+    columnEntries.map((e, i) => [
+      e,
+      estimateHeight(e.item) + (showLabels && columnEntries[i - 1]?.label !== e.label ? SECTION_LABEL_HEIGHT : 0),
+    ]),
+  );
+  const [left, right] = splitColumns(columnEntries, (e) => heights.get(e)!);
   const columns = [sectionNodes(left, null, showLabels), sectionNodes(right, left.at(-1)?.label ?? null, showLabels)];
 
   const children: ImageNode[] = [header, topNode(top.item, top.label)];
@@ -140,7 +149,7 @@ function headerNode(input: DigestImageInput, count: number): ImageNode {
       },
       h(
         "span",
-        { fontFamily: SERIF, fontWeight: 900, fontSize: 64, lineHeight: 1, letterSpacing: "0.01em" },
+        { fontWeight: 900, fontSize: 64, lineHeight: 1, letterSpacing: "-0.01em" },
         input.title,
       ),
       h(
@@ -149,7 +158,6 @@ function headerNode(input: DigestImageInput, count: number): ImageNode {
         h(
           "span",
           {
-            fontFamily: SERIF,
             fontWeight: 900,
             fontSize: 44,
             lineHeight: 1,
@@ -165,16 +173,9 @@ function headerNode(input: DigestImageInput, count: number): ImageNode {
   );
 }
 
-/** 奥付。番号の使い方、次回の配信、「良い」が多いソース、件数 */
-function footerNode(input: DigestImageInput, hasItems: boolean): ImageNode {
+/** 奥付。次回の配信、「良い」が多いソース、記事をどう選んだか */
+function footerNode(input: DigestImageInput): ImageNode {
   const favorites = input.favoriteSources ?? [];
-  const { stats } = input;
-  const counts = [
-    `収集 ${stats.collected}`,
-    ...(stats.merged > 0 ? [`重複まとめ ${stats.merged}`] : []),
-    ...(stats.excluded > 0 ? [`除外 ${stats.excluded}`] : []),
-  ].join(" · ");
-  const line = (text: string, style: Record<string, string | number> = {}) => h("span", style, text);
   return h(
     "div",
     {
@@ -187,14 +188,13 @@ function footerNode(input: DigestImageInput, hasItems: boolean): ImageNode {
       lineHeight: 1.6,
       color: COLOR.sub,
     },
-    ...(hasItems ? [line("番号は上のリンク一覧と同じです。良かった記事には、同じ番号のリアクションを付けてください")] : []),
-    line(`次回 ${nextDeliveryLabel(input.edition.name)}`, { color: COLOR.ink, fontWeight: 700 }),
-    ...(favorites.length > 0 ? [line(`「良い」が多いソース：${favorites.join("、")}`)] : []),
+    h("span", { color: COLOR.ink, fontWeight: 700 }, `次回 ${nextDeliveryLabel(input.edition.name)}`),
+    ...(favorites.length > 0 ? [h("span", {}, `「良い」が多いソース：${favorites.join("、")}`)] : []),
     h(
       "div",
-      { display: "flex", justifyContent: "space-between", color: COLOR.meta, fontSize: 16 },
-      h("span", {}, counts),
-      h("span", {}, "Miniflux · 自動生成"),
+      { display: "flex", justifyContent: "space-between", gap: 24, color: COLOR.meta, fontSize: 16 },
+      h("span", {}, countsLabel(input.stats)),
+      h("span", { flexShrink: 0 }, "Miniflux · 自動生成"),
     ),
   );
 }
@@ -203,13 +203,13 @@ function topNode(item: DigestItem, label: string): ImageNode {
   return h(
     "div",
     { display: "flex", gap: 28, borderBottom: `1px solid ${COLOR.ink}`, paddingBottom: 32 },
-    badge(1, { size: 72, fontSize: 40, fill: COLOR.accent, serif: true }),
+    badge(1, { size: 72, fontSize: 40, fill: COLOR.accent, heavy: true }),
     h(
       "div",
       { display: "flex", flexDirection: "column", gap: 14, flex: 1, minWidth: 0 },
-      phrases(item.headline, { fontFamily: SERIF, fontWeight: 900, fontSize: 46, lineHeight: 1.3 }),
+      phrases(item.headline, { fontWeight: 900, fontSize: 46, lineHeight: 1.3 }),
       ...(item.summary
-        ? [h("span", { fontSize: 23, lineHeight: 1.7, color: COLOR.body }, clip(item.summary, WIDE_SUMMARY_CHARS))]
+        ? [h("span", { fontSize: 23, lineHeight: 1.7, color: COLOR.body, wordBreak: "break-word" }, clip(item.summary, WIDE_SUMMARY_CHARS))]
         : []),
       metaNode(item, 18, label),
     ),
@@ -229,9 +229,9 @@ function wildcardNode(item: DigestItem, number: number): ImageNode {
       h(
         "div",
         { display: "flex", flexDirection: "column", gap: 10, flex: 1, minWidth: 0 },
-        phrases(item.headline, { fontFamily: SERIF, fontWeight: 700, fontSize: 32, lineHeight: 1.4 }),
+        phrases(item.headline, { fontWeight: 700, fontSize: 32, lineHeight: 1.4 }),
         ...(item.summary
-          ? [h("span", { fontSize: 21, lineHeight: 1.6, color: COLOR.body }, clip(item.summary, WIDE_SUMMARY_CHARS))]
+          ? [h("span", { fontSize: 21, lineHeight: 1.6, color: COLOR.body, wordBreak: "break-word" }, clip(item.summary, WIDE_SUMMARY_CHARS))]
           : []),
         metaNode(item, 17, null, COLOR.sub),
       ),
@@ -255,6 +255,9 @@ export function splitColumns<T>(entries: T[], heightOf: (entry: T) => number): [
   }
   return [entries.slice(0, index), entries.slice(index)];
 }
+
+/** 話題の見出し（文字と罫線、下の余白）の高さ */
+const SECTION_LABEL_HEIGHT = 61;
 
 /** 記事1本が列の中で占める高さの目安（px）。列の振り分けにだけ使う */
 function estimateHeight(item: DigestItem): number {
@@ -320,9 +323,9 @@ function articleNode(item: DigestItem, number: number): ImageNode {
     h(
       "div",
       { display: "flex", flexDirection: "column", gap: 8, flex: 1, minWidth: 0 },
-      phrases(item.headline, { fontFamily: SERIF, fontWeight: 700, fontSize: 32, lineHeight: 1.4 }),
+      phrases(item.headline, { fontWeight: 700, fontSize: 32, lineHeight: 1.4 }),
       ...(item.summary
-        ? [h("span", { fontSize: 21, lineHeight: 1.6, color: COLOR.body }, clip(item.summary, COLUMN_SUMMARY_CHARS))]
+        ? [h("span", { fontSize: 21, lineHeight: 1.6, color: COLOR.body, wordBreak: "break-word" }, clip(item.summary, COLUMN_SUMMARY_CHARS))]
         : []),
       metaNode(item, 17, null),
     ),
@@ -332,7 +335,7 @@ function articleNode(item: DigestItem, number: number): ImageNode {
 /** 番号の丸。fill を渡すと塗りつぶし、渡さなければ赤い線の丸 */
 function badge(
   number: number,
-  { size, fontSize, fill, serif = false }: { size: number; fontSize: number; fill?: string; serif?: boolean },
+  { size, fontSize, fill, heavy = false }: { size: number; fontSize: number; fill?: string; heavy?: boolean },
 ): ImageNode {
   return h(
     "div",
@@ -344,8 +347,7 @@ function badge(
       borderRadius: size / 2,
       alignItems: "center",
       justifyContent: "center",
-      fontWeight: serif ? 900 : 700,
-      fontFamily: serif ? SERIF : SANS,
+      fontWeight: heavy ? 900 : 700,
       fontSize,
       ...(fill ? { background: fill, color: COLOR.paper } : { border: `2px solid ${COLOR.accent}`, color: COLOR.accent }),
     },
@@ -353,12 +355,19 @@ function badge(
   );
 }
 
-/** 見出しを文節ごとに区切り、文節の途中で改行しないようにする */
+/**
+ * 見出しを文節ごとに区切り、文節の途中で改行しないようにする。
+ * 長い英単語や CVE 番号などの長すぎる文節は、列からはみ出さないよう途中での改行を許す
+ */
 function phrases(text: string, style: Record<string, string | number>): ImageNode {
   return h(
     "div",
     { display: "flex", flexWrap: "wrap", ...style },
-    ...parser.parse(text).map((phrase) => h("span", { whiteSpace: "pre" }, phrase)),
+    ...parser
+      .parse(text)
+      .map((phrase) =>
+        h("span", Array.from(phrase).length > LONG_PHRASE_CHARS ? { wordBreak: "break-all" } : { whiteSpace: "pre" }, phrase),
+      ),
   );
 }
 
