@@ -1,0 +1,187 @@
+# 詳細設計
+
+ソースの各ファイルが何を受け持つかを、記事1本が取り込まれてから Discord に届くまでの流れに沿って説明する。
+例には、2026年12月9日の朝刊に載った実際の記事を使う。
+
+セットアップと設定値の一覧は [README](../README.md) を参照。
+
+## 全体像
+
+常駐しないバッチジョブ。systemd timer が 7:20・11:50・17:50（日本時間）に `node dist/main.js` を起動し、1回分の処理を終えたら終了する。
+
+```
+Miniflux ──取得──▶ feeder DB ──採点(LLM)──▶ 選定 ──▶ 画像とリンク作成 ──▶ Discord
+                      ▲                                            │
+                      └──────── リアクションを読む（次回の起動時）─────┘
+```
+
+ファイルは2種類に分けている。
+
+| 種類 | ファイル | テスト |
+| --- | --- | --- |
+| 外部とやりとりする | `miniflux.ts` `llm.ts` `discord.ts` `db.ts` `render.ts` | なし（dry-run で確かめる） |
+| 入力から出力を計算するだけ | `config.ts` `rules.ts` `scoring.ts` `feedback.ts` `select.ts` `url.ts` `text.ts` `edition.ts` `format.ts` `digest-image.ts` `concurrency.ts` | `test/*.test.ts` |
+
+外部 API を呼ばない部分は、ネットワークなしで結果を確かめられる。
+
+## ファイル一覧
+
+| ファイル | 役割 | 主な関数・クラス |
+| --- | --- | --- |
+| `main.ts` | 1回の起動で行う処理の順番。`--dry-run` と `--image-out` の扱い | `run` `collectFeedback` |
+| `config.ts` | `.env` と `config.json` を読み、形を検査する | `loadEnv` `loadFeederConfig` `discordTargetFrom` |
+| `db.ts` | feeder データベースの読み書きをすべて受け持つ | `FeederDb` |
+| `miniflux.ts` | Miniflux の API から新着記事を取る | `MinifluxClient.fetchEntries` |
+| `text.ts` | HTML の除去、文字数での切り詰め、見出しの類似度 | `stripHtml` `truncate` `similarity` |
+| `rules.ts` | タイトルの正規表現で煽り記事を除外する | `matchBlockedTitle` |
+| `scoring.ts` | LLM への採点の指示文を作り、返事を検査する | `buildScoringMessages` `parseScore` |
+| `llm.ts` | OpenAI 互換の Chat Completions API を呼ぶ | `ChatClient.completeJson` |
+| `concurrency.ts` | 最大 N 件ずつ並列に処理する | `mapLimit` |
+| `feedback.ts` | リアクションの集計とフィードごとの重み | `reactedNumbers` `feedWeights` `favoriteSources` |
+| `select.ts` | 載せる記事を選ぶ。除外、まとめ、ひとこと枠 | `selectDigest` |
+| `url.ts` | 同じ記事を指す URL を同じ文字列にそろえる | `normalizeUrl` |
+| `edition.ts` | 起動時刻から朝刊・昼刊・夕刊を決める | `editionFor` `nextDeliveryLabel` |
+| `format.ts` | Discord に送る文章（リンク一覧、0件の1行、代替テキストなど） | `orderItems` `formatLinks` `formatDigest` `formatEmpty` `formatAltText` |
+| `digest-image.ts` | 新聞風の画像の設計図（要素の木）を組み立てる | `buildDigestImage` `splitColumns` |
+| `render.ts` | 設計図を PNG にする | `loadFonts` `renderPng` |
+| `discord.ts` | Discord への送信、リアクションの付与と読み取り | `postToDiscord` `addReactions` `fetchReactions` |
+
+## 処理の流れ
+
+`main.ts` の `run()` が次の順に呼び出す。
+
+### 0. 設定とデータベースの準備
+
+- `config.ts` の `loadEnv` が環境変数（API キー、DB の URL、Discord の送り先など）を、`loadFeederConfig` が `config.json` を読む。どちらも zod で形を検査し、たとえば `"maxItems": 30` のように上限（20）を超える値があれば起動時に止まる
+- `discordTargetFrom` が送り先を Webhook か Bot に決める。両方が設定されていたり、Bot の設定が片方だけだったりすると例外にする
+- `db.ts` の `migrate()` が、表がなければ作り、足りない列を足す
+
+### 1. 取り込み（miniflux.ts、text.ts、rules.ts）
+
+- `fetchEntries` が、前回取り込んだ最後の記事 ID より後の記事を Miniflux から取る（初回は `lookbackHours` 以内に公開された記事）
+- `stripHtml` で本文の HTML タグを外し、`truncate` で1200字に切って `entries` に保存する
+- `matchBlockedTitle` がタイトルを `rules.blockTitlePatterns` の正規表現と照らし、当たったら `blocked_by` にそのパターンを記録する。除外した記事は LLM に送らない
+
+除外の例: 「本当に使い続けている無料Windowsソフト10選」は `\d+\s*選` に当たる。
+
+取り込んだ記事の例:
+
+| entry_id | source | title |
+| --- | --- | --- |
+| 125 | Publickey | PostgreSQLの大規模処理を支えるコネクションプーリング、ロードバランシング、ヘルスチェックなどを統合した「PG Proxy」、Datadogがオープンソースで公開 |
+
+### 2. 採点（scoring.ts、llm.ts、concurrency.ts）
+
+- `buildScoringMessages` が指示文を作る。`config.json` の `interests` と `topics`、採点の基準、記事のタイトルと本文の抜粋（800字）を入れ、JSON だけで返すよう頼む
+- `ChatClient.completeJson` が LLM に送る。`mapLimit` で `LLM_CONCURRENCY` 件ずつ並列に送る
+- `parseScore` が返事を検査する。点数は0〜10に収め、知らない話題 ID は `other` に、要約は120字までにする
+- 失敗した記事は `score_error` に理由を残し、次回の起動で採点し直す
+
+採点の結果（entry 125）:
+
+```json
+{ "relevance": 9, "quality": 7, "clickbait": 2, "topic": "infra",
+  "headline": "DatadogがPostgreSQLプロキシ「PG Proxy」をオープンソース公開",
+  "summary": "DatadogがGo製のPostgreSQLプロキシを公開。コネクションプーリング、ロードバランシング、ヘルスチェック、認証フックを統合した内容と用途がわかる。" }
+```
+
+画像とリンク一覧には、元のタイトルではなくこの `headline` を使う。
+
+| 項目 | 意味 |
+| --- | --- |
+| relevance | 読者の関心にどれだけ合うか。選定の主な基準 |
+| quality | 関心と切り離した、記事そのものの読む価値。ひとこと枠の基準 |
+| clickbait | 見出しの煽りの強さ。`maxClickbait` を超えると除外 |
+
+### 3. フィードバック（feedback.ts、discord.ts）
+
+Bot で送っているときだけ行う。
+
+- `main.ts` の `collectFeedback` が、`collectDays` 日以内の配信について `fetchReactions` でリアクションを読み、`saveFeedback` で `digest_items` の `liked` と `disliked` に記録する
+- `reactedNumbers` は、リアクションの一覧を番号の一覧に変える。Bot 自身が付けた分（`me`）は数から引く。例: 3️⃣ に Bot とあなたの2件 → `[3]`
+- `feedWeights` は、`windowDays` 日以内の記録から、フィードごとの重みを `(良い − いまいち) × weightPerVote` で計算し、±`maxWeight` に収める。例: 「良い」2つ、「いまいち」0 → +1.0
+- `favoriteSources` は「良い」が多いソースの上位2つ。画像の奥付に出す
+
+### 4. 選定（select.ts、url.ts、text.ts）
+
+`selectDigest` が、まだ配信していない `lookbackHours` 以内の記事から選ぶ。
+
+1. ルールに当たった記事と、煽り度が `maxClickbait` を超える記事を除外する。採点に失敗した記事は次回に回す
+2. 関心度にフィードの重みを足した値の高い順に並べる
+3. 同じ話題の記事を1件にまとめる。次のどれかに当てはまれば、先に並んだ記事の「関連 +N件」にする
+   - `normalizeUrl` でそろえた URL が同じ
+   - 見出しの類似度（`similarity`）が `duplicateThreshold` 以上
+   - 元のタイトルの類似度が `duplicateThreshold` 以上
+4. 値が `minRelevance` 以上の記事を、上から `maxItems` 本取る
+5. ひとこと枠: 値が `minRelevance` に届かない記事のうち、質が `wildcard.minQuality` 以上で最も高い1本を最後に加える。このときは 4. を `maxItems − 1` 本にし、合計を `maxItems` 本に保つ
+
+ひとこと枠の例: 「Zoom独自の映像コーデックにゼロデイRCEを発見した調査記録」は関心度4で基準に届かないが、質が8なので選ばれた。
+
+フィードバックを受け付けるときは、リアクション（🔟まで）で評価できるよう、`main.ts` が `maxItems` を10までに抑える。
+
+**normalizeUrl** は、`www.`、末尾の `/`、`#` 以降、追跡用のパラメータ（`utm_*` `fbclid` `gclid` `ref` など）を除き、残りのパラメータを並べ替える。
+
+```
+https://www.example.com/post/?utm_source=x&b=2&a=1#top
+→ example.com/post?a=1&b=2
+```
+
+**similarity** は、記号と空白を除いた文字列を2文字ずつの組に分け、共通する組の割合（Jaccard 係数、0〜1）を返す。日本語でも単語に分けずに比べられる。
+言い回しが大きく違うと、同じ出来事でもまとまらない。2026年12月9日の朝刊では、次の2本が別の記事として載った。
+
+- 「HashiCorpのCI侵害を受け、Terraform利用者が取るべき対応を解説」
+- 「HashiCorpがCIシステムへの侵害を公表、セキュリティ更新を告知」
+
+### 5. 画像と文章の作成（edition.ts、format.ts、digest-image.ts、render.ts）
+
+- `editionFor` が起動時刻から刊を決める。日本時間で10時前は朝刊、15時前は昼刊、それ以降は夕刊。7:20 の起動なら朝刊で、`nextDeliveryLabel` は「12:00 昼刊」を返す
+- `orderItems` が番号の順を決める。トップ（最も値の高い記事）、話題の順（`topics` の並び）、ひとこと枠の順。画像とリンク一覧の番号はどちらもこの順なので一致する
+- `config.json` の `sourceNames` で、ソース名を短い呼び名に置き換える（`main.ts`）
+
+画像:
+
+- `buildDigestImage` が、satori に渡す要素の木（`{ type: "div", props: { style, children } }` の入れ子）を組み立てる。JSX は使わない
+- 上から、題字と刊の印、トップ記事、2列の記事、ひとこと枠、奥付（次回の配信、「良い」が多いソース、件数）の順
+- `splitColumns` は、記事ごとの高さの見積もり（`estimateHeight`）から、左右の列の長さがそろう位置で2列に分ける
+- 見出しは BudouX で文節に区切り、文節の途中で改行しない。16字を超える文節（長い英単語や URL）だけは途中での改行を許す
+- `renderPng` が satori で SVG に、resvg で PNG（横1080px）にする。フォントは `FONT_DIR` の Noto Sans JP（400、700、900）
+
+文章:
+
+| 関数 | 送る場面 |
+| --- | --- |
+| `formatLinks` | 画像と一緒に送る番号付きリンクの一覧。2000字を超えるときは下の記事から外す |
+| `formatDigest` | 画像を作れなかったとき。要約入りのテキストで、その旨を書く |
+| `formatEmpty` | 載せる記事がなかったとき。確認した件数と次回の配信を1行で |
+| `formatAltText` | 画像の代替テキスト（1024字まで） |
+| `DISLIKE_PROMPT` | ダイジェストの直後に送る「いまいち」用のメッセージ |
+
+### 6. 送信と記録（discord.ts、db.ts）
+
+- `recordDigest` が、送信と記録を1つのトランザクションで行う。`digests` に1行足し、`digest_items` に番号と記事を書き、今回検討した記事の `entries.digest_id` を埋める。その中で `postToDiscord` を呼び、送信に失敗したら記録も取り消す。配信していないのに配信済みの扱いになることはない
+- `postToDiscord` は、画像があれば multipart で送る。Discord が 429 を返したら、指定された秒数を待って最大3回やり直す
+- 記録のあと、`addReactions` で 1️⃣〜 を付ける。ここで失敗しても記録は取り消さない
+- 選ばれなかった記事も配信済みの扱いにし、次回に持ち越さない
+
+## データベース（feeder）
+
+Miniflux のデータベースとは別に、同じ PostgreSQL の `feeder` データベースを使う。
+
+| 表 | 1行の単位 | 主な列 |
+| --- | --- | --- |
+| `entries` | 記事 | `entry_id`（Miniflux の ID）、`feed_id`、`title`、`url`、`source`、`excerpt`、`blocked_by`、`relevance`、`quality`、`clickbait`、`topic`、`headline`、`summary`、`score_error`、`digest_id` |
+| `digests` | 配信1回 | `id`、`edition`、`sent_at`、`item_count`、`channel_id`、`message_id`、`dislike_message_id` |
+| `digest_items` | 配信に載った記事 | `digest_id`、`number`、`entry_id`、`feed_id`、`slot`（`main` か `wildcard`）、`liked`、`disliked` |
+
+`entries.digest_id` が空の記事が「まだ配信していない記事」。
+
+## テスト
+
+純粋な処理のファイルごとに `test/*.test.ts` がある。関数の動きは、テストの入力と期待値を読むのが早い。
+
+```sh
+npm test                        # すべて
+npx vitest run test/url.test.ts # 1ファイルだけ
+```
+
+外部とやりとりする部分は、`npm run dev -- --dry-run --image-out out.png` で、送信も記録もせずに確かめる。
