@@ -55,7 +55,8 @@ export class MinifluxClient {
         limit: String(pageSize),
       });
       if (afterEntryId !== undefined) params.set("after_entry_id", String(afterEntryId));
-      else if (options.publishedAfter) {
+      // 2ページ目以降も公開日時の条件を残す（外すと古い記事まで取ってしまう）
+      if (options.publishedAfter) {
         params.set("after", String(Math.floor(options.publishedAfter.getTime() / 1000)));
       }
 

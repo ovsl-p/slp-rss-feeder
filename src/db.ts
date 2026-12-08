@@ -149,8 +149,17 @@ export class FeederDb {
     }));
   }
 
-  /** 配信を記録し、配信した記事（まとめた関連記事を含む）に印を付ける。 */
-  async recordDigest(edition: string, entryIds: number[], itemCount: number): Promise<number> {
+  /**
+   * 配信を記録し、配信した記事（まとめた関連記事を含む）に印を付ける。
+   * send は記録を書いたトランザクションの中で呼ぶ。送信に失敗したら記録を取り消すので、
+   * 次回に同じ記事を送り直せる。送信の後に記録に失敗して二重に送ることも起きにくい。
+   */
+  async recordDigest(
+    edition: string,
+    entryIds: number[],
+    itemCount: number,
+    send: () => Promise<void>,
+  ): Promise<number> {
     const client = await this.pool.connect();
     try {
       await client.query("BEGIN");
@@ -160,6 +169,7 @@ export class FeederDb {
       );
       const digestId = rows[0]!.id;
       await client.query("UPDATE entries SET digest_id = $1 WHERE entry_id = ANY($2::bigint[])", [digestId, entryIds]);
+      await send();
       await client.query("COMMIT");
       return digestId;
     } catch (error) {

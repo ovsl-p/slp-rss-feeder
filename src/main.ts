@@ -88,19 +88,23 @@ async function run(options: { dryRun: boolean }): Promise<void> {
       log(`dry-run のため送信と記録をしません（${message.length}字）`);
       return;
     }
-    if (selection.items.length === 0) {
-      log("掲載する記事がないため送信しません");
-    } else {
-      if (!env.DISCORD_WEBHOOK_URL) throw new Error("DISCORD_WEBHOOK_URL が設定されていません");
-      await postToDiscord(env.DISCORD_WEBHOOK_URL, message);
-    }
-
-    // 4. 記録
+    // 4. 送信と記録。送信は記録と同じトランザクションの中で行い、失敗したら記録を取り消す
     const handled = candidates
       .filter((c) => c.blockedBy !== null || c.relevance !== null)
       .map((c) => c.entryId);
-    if (handled.length === 0) return;
-    const digestId = await db.recordDigest(edition.name, handled, selection.items.length);
+    if (handled.length === 0) {
+      log("検討した記事がないため送信しません");
+      return;
+    }
+    const webhookUrl = env.DISCORD_WEBHOOK_URL;
+    if (selection.items.length > 0 && !webhookUrl) throw new Error("DISCORD_WEBHOOK_URL が設定されていません");
+    const digestId = await db.recordDigest(edition.name, handled, selection.items.length, async () => {
+      if (selection.items.length === 0) {
+        log("掲載する記事がないため送信しません");
+        return;
+      }
+      await postToDiscord(webhookUrl!, message);
+    });
     log(`${edition.name}を記録（digest=${digestId}, 掲載 ${selection.items.length}件, 検討 ${handled.length}件）`);
   } finally {
     await db.close();
