@@ -1,0 +1,13 @@
+# 配信の10分前に起動し、採点と送信を終える（7:30・12:00・18:00 着）。
+[Unit]
+Description=slp-rss-feeder を1日3回起動する
+
+[Timer]
+OnCalendar=*-*-* 07:20:00 Asia/Tokyo
+OnCalendar=*-*-* 11:50:00 Asia/Tokyo
+OnCalendar=*-*-* 17:50:00 Asia/Tokyo
+# 止まっていた間の分は、あとからまとめて送らない
+Persistent=false
+
+[Install]
+WantedBy=timers.target

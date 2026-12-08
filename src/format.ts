@@ -1,0 +1,98 @@
+import type { Topic } from "./config.js";
+import type { Edition } from "./edition.js";
+import type { DigestItem, DigestStats } from "./select.js";
+
+/** Discord のメッセージ本文の上限 */
+export const DISCORD_MAX_LENGTH = 2000;
+
+export interface FormatInput {
+  title: string;
+  edition: Edition;
+  items: DigestItem[];
+  stats: DigestStats;
+  topics: Topic[];
+  minifluxBaseUrl: string;
+}
+
+/** Miniflux の記事ページの URL。既読になっても開けるよう、フィード経由のパスにする。 */
+export function entryUrl(baseUrl: string, feedId: number, entryId: number): string {
+  return `${baseUrl.replace(/\/+$/, "")}/feed/${feedId}/entry/${entryId}`;
+}
+
+/** ①〜⑳。21以上は (21) の形にする。 */
+export function circled(n: number): string {
+  return n >= 1 && n <= 20 ? String.fromCodePoint(0x2460 + n - 1) : `(${n})`;
+}
+
+/** Discord の Markdown として解釈される文字をエスケープする。 */
+export function escapeMarkdown(text: string): string {
+  return text.replace(/([\\*_~`|>\[\]()#-])/g, "\\$1");
+}
+
+/**
+ * 配信する記事を並べる順番。先頭はトップ記事、残りは設定の話題順。
+ * 返す配列の並びがそのまま番号になる。
+ */
+export function orderItems(items: DigestItem[], topics: Topic[]): DigestItem[] {
+  const [top, ...rest] = items;
+  if (!top) return [];
+  const rank = (topic: string) => {
+    const i = topics.findIndex((t) => t.id === topic);
+    return i === -1 ? topics.length : i;
+  };
+  const sorted = [...rest].sort((a, b) => rank(a.topic) - rank(b.topic) || b.relevance - a.relevance);
+  return [top, ...sorted];
+}
+
+/**
+ * ダイジェストを Discord のメッセージにする。2000字を超える場合は、
+ * まず下の記事から順に要約を外し、それでも収まらなければ下の記事から外す。
+ */
+export function formatDigest(input: FormatInput): string {
+  const ordered = orderItems(input.items, input.topics);
+  for (let summaries = ordered.length; summaries >= 0; summaries--) {
+    const text = render(input, ordered, summaries);
+    if (text.length <= DISCORD_MAX_LENGTH) return text;
+  }
+  for (let count = ordered.length - 1; count >= 1; count--) {
+    const text = render(input, ordered.slice(0, count), 0);
+    if (text.length <= DISCORD_MAX_LENGTH) return text;
+  }
+  return render(input, ordered.slice(0, 1), 0).slice(0, DISCORD_MAX_LENGTH);
+}
+
+/** summaries: 上から何件の記事に要約を付けるか */
+function render(input: FormatInput, items: DigestItem[], summaries: number): string {
+  const { edition, stats } = input;
+  const lines: string[] = [
+    `## ${escapeMarkdown(input.title)} ${edition.name}`,
+    `-# ${edition.dateLabel} ${edition.timeLabel} · 収集 ${stats.collected}件 · 重複まとめ ${stats.merged}件 · 除外 ${stats.excluded}件`,
+  ];
+
+  if (items.length === 0) {
+    lines.push("", "今回は配信する記事がありませんでした。");
+    return lines.join("\n");
+  }
+
+  const labelOf = (topic: string) => input.topics.find((t) => t.id === topic)?.label ?? "その他";
+  let currentSection: string | null = null;
+
+  items.forEach((item, index) => {
+    const section = index === 0 ? "トップ" : labelOf(item.topic);
+    if (section !== currentSection) {
+      lines.push("", `**${escapeMarkdown(section)}**`);
+      currentSection = section;
+    }
+    const related = item.relatedEntryIds.length > 0 ? ` · 関連 +${item.relatedEntryIds.length}件` : "";
+    const url = entryUrl(input.minifluxBaseUrl, item.feedId, item.entryId);
+    lines.push(`${circled(index + 1)} [${escapeMarkdown(item.headline)}](<${url}>)`);
+    const meta = `-# ${escapeMarkdown(item.source)}${related}`;
+    if (index < summaries && item.summary) {
+      lines.push(`${escapeMarkdown(item.summary)}`, meta);
+    } else {
+      lines.push(meta);
+    }
+  });
+
+  return lines.join("\n");
+}

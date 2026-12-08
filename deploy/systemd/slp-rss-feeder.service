@@ -1,0 +1,16 @@
+# ダイジェストを1回作って送る。slp-rss-feeder.timer から起動される。
+# User と WorkingDirectory は環境に合わせて書き換える（Hermes とは別のユーザーで動かす）。
+[Unit]
+Description=slp-rss-feeder: Miniflux の新着を採点して Discord に送る
+Wants=network-online.target
+After=network-online.target docker.service
+
+[Service]
+Type=oneshot
+User=feeder
+WorkingDirectory=/home/feeder/slp-rss-feeder
+EnvironmentFile=/home/feeder/slp-rss-feeder/.env
+ExecStart=/usr/bin/node dist/main.js
+TimeoutStartSec=15min
+NoNewPrivileges=true
+PrivateTmp=true
