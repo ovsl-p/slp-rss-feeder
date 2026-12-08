@@ -1,5 +1,5 @@
 #!/bin/sh
-# ダイジェスト画像に使う Noto Sans JP / Noto Serif JP（SIL Open Font License）を取得する。
+# ダイジェスト画像に使う Noto Sans JP（SIL Open Font License）を取得する。
 # 保存先は FONT_DIR（既定 ./fonts）。取得済みのファイルは取り直さない。
 set -eu
 dir="${FONT_DIR:-./fonts}"
@@ -8,8 +8,7 @@ mkdir -p "$dir"
 for path in \
   Sans/SubsetOTF/JP/NotoSansJP-Regular.otf \
   Sans/SubsetOTF/JP/NotoSansJP-Bold.otf \
-  Serif/SubsetOTF/JP/NotoSerifJP-Bold.otf \
-  Serif/SubsetOTF/JP/NotoSerifJP-Black.otf
+  Sans/SubsetOTF/JP/NotoSansJP-Black.otf
 do
   file="$dir/$(basename "$path")"
   if [ -s "$file" ]; then

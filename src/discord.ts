@@ -13,6 +13,8 @@ export interface Attachment {
   filename: string;
   contentType: string;
   data: Uint8Array;
+  /** 画像の代替テキスト（1024字まで） */
+  description?: string;
 }
 
 /** 送信したメッセージ */
@@ -53,7 +55,9 @@ function bodyFor(content: string, image?: Attachment): { body: string | FormData
     content,
     flags: SUPPRESS_EMBEDS,
     allowed_mentions: { parse: [] },
-    ...(image ? { attachments: [{ id: 0, filename: image.filename }] } : {}),
+    ...(image
+      ? { attachments: [{ id: 0, filename: image.filename, ...(image.description ? { description: image.description } : {}) }] }
+      : {}),
   };
   if (!image) return { body: JSON.stringify(payload), headers: { "Content-Type": "application/json" } };
   const form = new FormData();

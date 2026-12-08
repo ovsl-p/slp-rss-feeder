@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { buildDigestImage, type ImageNode, splitColumns } from "../src/digest-image.js";
 import { editionFor, nextDeliveryLabel } from "../src/edition.js";
-import { formatEmpty, formatLinks } from "../src/format.js";
+import { formatAltText, formatEmpty, formatLinks } from "../src/format.js";
 import type { DigestItem } from "../src/select.js";
 
 const topics = [
@@ -48,7 +48,7 @@ describe("buildDigestImage", () => {
     expect(all).toContain("Oversleep Times");
     expect(all).toContain("朝刊");
     expect(all).toContain("3本");
-    expect(all).toContain("収集 30 · 重複まとめ 2 · 除外 4");
+    expect(all).toContain("30件から選びました · 似た記事2件をまとめました · 4件を除外（タイトルの条件・煽り度）");
     expect(all).toContain("次回 12:00 昼刊");
     expect(all).toContain("電子音楽・機材 · ソース");
     expect(all).toContain("関連 +2件");
@@ -64,8 +64,8 @@ describe("buildDigestImage", () => {
 
   it("0件の数は奥付に載せない", () => {
     const all = texts(buildDigestImage({ ...input, stats: { collected: 12, merged: 0, excluded: 0 } })).join("\n");
-    expect(all).toContain("収集 12");
-    expect(all).not.toContain("重複まとめ");
+    expect(all).toContain("12件から選びました");
+    expect(all).not.toContain("まとめました");
     expect(all).not.toContain("除外");
   });
 
@@ -103,8 +103,25 @@ describe("formatLinks", () => {
 describe("formatEmpty", () => {
   it("確認した件数と次回の配信を1行で書く", () => {
     expect(formatEmpty({ ...input, stats: { collected: 72, merged: 0, excluded: 0 } })).toBe(
-      "**Oversleep Times 朝刊** · 72件を確認、該当なし。次回 12:00 昼刊",
+      "**Oversleep Times 朝刊** · 72件を確認しましたが、載せる基準に届く記事はありませんでした。次回 12:00 昼刊",
     );
+  });
+});
+
+describe("formatAltText", () => {
+  it("題字・刊・本数と、番号付きの見出しを書く", () => {
+    const wildcard = { ...item(4, "infra", 3), slot: "wildcard" as const };
+    expect(formatAltText({ ...input, items: [...input.items, wildcard] })).toBe(
+      "Oversleep Times 12月9日（水） 朝刊、4本。1. 見出し1。2. 見出し2。3. 見出し3。4. 見出し4（ひとこと枠）。",
+    );
+  });
+
+  it("1024字を超えるときは下の見出しから外す", () => {
+    const many = Array.from({ length: 20 }, (_, i) => ({ ...item(i + 1, "infra", 9), headline: "長".repeat(80) }));
+    const text = formatAltText({ ...input, items: many });
+    expect(Array.from(text).length).toBeLessThanOrEqual(1024);
+    expect(text).toContain("1. ");
+    expect(text).not.toContain("20. ");
   });
 });
 
