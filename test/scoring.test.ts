@@ -22,10 +22,18 @@ describe("parseScore", () => {
       '```json\n{"relevance": 12, "clickbait": "3.4", "topic": "music", "headline": " 見出し ", "summary": "要約"}\n```',
       ["infra"],
     );
-    expect(score).toEqual({ relevance: 10, clickbait: 3, topic: "other", headline: "見出し", summary: "要約" });
+    expect(score).toEqual({ relevance: 10, quality: null, clickbait: 3, topic: "other", headline: "見出し", summary: "要約" });
   });
 
   it("見出しがなければ例外にする", () => {
     expect(() => parseScore('{"relevance": 5, "clickbait": 1}', ["infra"])).toThrow();
+  });
+});
+
+describe("parseScore の quality", () => {
+  it("quality を丸めて返し、なければ null にする", () => {
+    const base = { relevance: 5, clickbait: 1, topic: "infra", headline: "見出し", summary: "要約" };
+    expect(parseScore(JSON.stringify({ ...base, quality: 12 }), ["infra"]).quality).toBe(10);
+    expect(parseScore(JSON.stringify(base), ["infra"]).quality).toBeNull();
   });
 });

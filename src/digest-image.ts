@@ -1,6 +1,6 @@
 import type { Topic } from "./config.js";
 import { type Edition, DELIVERY_TIME, nextDeliveryLabel, topLabel } from "./edition.js";
-import { orderItems } from "./format.js";
+import { type FormatInput, orderItems, sectionLabel } from "./format.js";
 import type { DigestItem, DigestStats } from "./select.js";
 
 /**
@@ -34,13 +34,13 @@ function h(type: string, style: Record<string, string | number>, ...children: Im
   return { type, props: { style, children } };
 }
 
-export interface DigestImageInput {
+export type DigestImageInput = Pick<FormatInput, "favoriteSources"> & {
   title: string;
   edition: Edition;
   items: DigestItem[];
   stats: DigestStats;
   topics: Topic[];
-}
+};
 
 /**
  * 新聞風のダイジェスト画像を組み立てる。番号はテキストのリンク一覧と同じ順番（orderItems）。
@@ -49,7 +49,6 @@ export interface DigestImageInput {
 export function buildDigestImage(input: DigestImageInput): ImageNode {
   const { edition, stats } = input;
   const ordered = orderItems(input.items, input.topics);
-  const labelOf = (topic: string) => input.topics.find((t) => t.id === topic)?.label ?? "その他";
   const [top, ...rest] = ordered;
 
   const header = h(
@@ -87,10 +86,20 @@ export function buildDigestImage(input: DigestImageInput): ImageNode {
     ),
   );
 
+  const favorites = input.favoriteSources ?? [];
   const nextBox = h(
     "div",
-    { display: "flex", border: `1px solid ${COLOR.ink}`, padding: "16px 20px", fontSize: 16, color: COLOR.body },
-    `次回配信：${nextDeliveryLabel(edition.name)}`,
+    {
+      display: "flex",
+      flexDirection: "column",
+      border: `1px solid ${COLOR.ink}`,
+      padding: "16px 20px",
+      fontSize: 16,
+      lineHeight: 1.7,
+      color: COLOR.body,
+    },
+    ...(favorites.length > 0 ? [h("span", {}, `「良い」が多いソース：${favorites.join("、")}`)] : []),
+    h("span", {}, `次回配信：${nextDeliveryLabel(edition.name)}`),
   );
 
   const footer = h(
@@ -143,7 +152,7 @@ export function buildDigestImage(input: DigestImageInput): ImageNode {
       h(
         "span",
         { fontSize: 16, fontWeight: 700, color: COLOR.accent, letterSpacing: "0.08em" },
-        `${topLabel(edition.name)} · ${labelOf(top.topic)}`,
+        `${topLabel(edition.name)} · ${sectionLabel(top, input.topics)}`,
       ),
       h("span", { fontFamily: SERIF, fontWeight: 900, fontSize: 44, lineHeight: 1.3 }, top.headline),
       ...(top.summary ? [h("span", { fontSize: 22, lineHeight: 1.7, color: COLOR.body }, top.summary)] : []),
@@ -153,7 +162,7 @@ export function buildDigestImage(input: DigestImageInput): ImageNode {
 
   // 番号順に左の列から詰め、2列の高さがおおよそそろうところで右の列に移る。
   // 同じ話題が右の列に続くときは、見出しに「（続き）」を付ける
-  const entries = rest.map((item, index) => ({ item, number: index + 2, label: labelOf(item.topic) }));
+  const entries = rest.map((item, index) => ({ item, number: index + 2, label: sectionLabel(item, input.topics) }));
   const [left, right] = splitColumns(entries, (e) => estimateHeight(e.item));
   const leftNodes = sectionNodes(left, null);
   const rightNodes = sectionNodes(right, left.at(-1)?.label ?? null);

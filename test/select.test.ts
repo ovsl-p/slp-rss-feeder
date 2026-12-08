@@ -17,6 +17,7 @@ function candidate(overrides: Partial<Candidate>): Candidate {
     topic: "infra",
     headline: `見出し${id}の内容はそれぞれ別の話題`,
     summary: "要約",
+    quality: null,
     ...overrides,
   };
 }
@@ -81,5 +82,50 @@ describe("selectDigest の URL による重複まとめ", () => {
     expect(result.items.map((i) => i.headline)).toEqual(["新しいデータベースの公開", "関係のない記事について"]);
     expect(result.items[0]!.relatedEntryIds).toHaveLength(1);
     expect(result.stats.merged).toBe(1);
+  });
+});
+
+describe("selectDigest のフィードの重みとひとこと枠", () => {
+  it("フィードの重みを関心度に足して並べ、しきい値も重みを足した値で判定する", () => {
+    const result = selectDigest(
+      [
+        candidate({ feedId: 1, relevance: 7, title: "記事A", headline: "クラウドの料金改定について" }),
+        candidate({ feedId: 2, relevance: 6, title: "記事B", headline: "シンセサイザーの新製品の発表" }),
+        candidate({ feedId: 3, relevance: 6, title: "記事C", headline: "フロントエンドの新しい規格" }),
+      ],
+      { ...options, feedWeights: new Map([[2, 2], [3, -2]]) },
+    );
+    // B は 6 + 2 = 8 で先頭、C は 6 − 2 = 4 でしきい値 5 に届かない
+    expect(result.items.map((i) => i.headline)).toEqual(["シンセサイザーの新製品の発表", "クラウドの料金改定について"]);
+  });
+
+  it("しきい値に届かない記事から、質が最も高い1本をひとこと枠として最後に加える", () => {
+    const result = selectDigest(
+      [
+        candidate({ relevance: 8, quality: 5, title: "記事A", headline: "クラウドの料金改定について" }),
+        candidate({ relevance: 7, quality: 6, title: "記事B", headline: "データベースの新バージョン" }),
+        candidate({ relevance: 2, quality: 9, title: "記事C", headline: "宇宙望遠鏡の観測結果の解説" }),
+        candidate({ relevance: 3, quality: 8, title: "記事D", headline: "歴史的な建築物の修復の記録" }),
+        candidate({ relevance: 1, quality: 6, title: "記事E", headline: "料理のレシピの紹介と手順" }),
+      ],
+      { ...options, maxItems: 2, wildcard: { enabled: true, minQuality: 7 } },
+    );
+    // 合計は maxItems 件まで。関心度で選ぶのは1本になり、最後にひとこと枠
+    expect(result.items.map((i) => [i.headline, i.slot])).toEqual([
+      ["クラウドの料金改定について", "main"],
+      ["宇宙望遠鏡の観測結果の解説", "wildcard"],
+    ]);
+  });
+
+  it("質が基準に届く記事がなければ、ひとこと枠は付けない", () => {
+    const result = selectDigest(
+      [
+        candidate({ relevance: 8, quality: 5, title: "記事A", headline: "クラウドの料金改定について" }),
+        candidate({ relevance: 2, quality: 6, title: "記事B", headline: "宇宙望遠鏡の観測結果の解説" }),
+        candidate({ relevance: 1, quality: null, title: "記事C", headline: "古い採点で質のない記事" }),
+      ],
+      { ...options, wildcard: { enabled: true, minQuality: 7 } },
+    );
+    expect(result.items.map((i) => i.slot)).toEqual(["main"]);
   });
 });

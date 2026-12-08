@@ -15,7 +15,12 @@ export interface Candidate {
   topic: string | null;
   headline: string | null;
   summary: string | null;
+  /** 関心とは別の、一般に読む価値（0〜10）。この項目ができる前に採点した記事は null */
+  quality: number | null;
 }
+
+/** main: 関心度で選んだ記事、wildcard: 関心の外から質の高さで選んだ「ひとこと枠」 */
+export type DigestSlot = "main" | "wildcard";
 
 export interface DigestItem {
   entryId: number;
@@ -25,6 +30,8 @@ export interface DigestItem {
   summary: string;
   source: string;
   relevance: number;
+  quality: number | null;
+  slot: DigestSlot;
   /** 同じ話題としてまとめた記事の ID */
   relatedEntryIds: number[];
 }
@@ -43,6 +50,10 @@ export interface SelectOptions {
   minRelevance: number;
   maxClickbait: number;
   duplicateThreshold: number;
+  /** フィードごとの重み。関心度に足してから並べる（フィードバックから計算する） */
+  feedWeights?: ReadonlyMap<number, number>;
+  /** ひとこと枠。関心度がしきい値に届かない記事から、質が minQuality 以上で最も高い1本を最後に加える */
+  wildcard?: { enabled: boolean; minQuality: number };
 }
 
 export interface Selection {
@@ -59,9 +70,10 @@ function isScored(c: Candidate): c is Scored {
 /**
  * 候補から配信する記事を選ぶ。
  * 1. ルールに当たった記事と、煽り度がしきい値を超えた記事を除外する
- * 2. 関心度の高い順（同点は新しい順）に並べる
+ * 2. 関心度にフィードの重みを足した値の高い順（同点は新しい順）に並べる
  * 3. URL が同じ記事（正規化して比べる）と見出しが似ている記事は、先に来た記事にまとめる
- * 4. 関心度がしきい値以上のものを上から maxItems 件
+ * 4. 重みを足した関心度がしきい値以上のものを上から maxItems 件
+ * 5. ひとこと枠が有効なら、しきい値に届かなかった記事から質の最も高い1本を最後に加える（合計は maxItems 件まで）
  */
 export function selectDigest(candidates: Candidate[], options: SelectOptions): Selection {
   let excluded = 0;
@@ -79,7 +91,8 @@ export function selectDigest(candidates: Candidate[], options: SelectOptions): S
     pool.push(c);
   }
 
-  pool.sort((a, b) => b.relevance - a.relevance || b.publishedAt.getTime() - a.publishedAt.getTime());
+  const scoreOf = (c: { relevance: number; feedId: number }) => c.relevance + (options.feedWeights?.get(c.feedId) ?? 0);
+  pool.sort((a, b) => scoreOf(b) - scoreOf(a) || b.publishedAt.getTime() - a.publishedAt.getTime());
 
   // まとめた記事の URL も持っておき、別のフィードから来た同じ記事を見つける
   const groups: { item: DigestItem; title: string; urls: Set<string> }[] = [];
@@ -107,6 +120,8 @@ export function selectDigest(candidates: Candidate[], options: SelectOptions): S
         summary: c.summary ?? "",
         source: c.source,
         relevance: c.relevance,
+        quality: c.quality,
+        slot: "main",
         relatedEntryIds: [],
       },
       title: c.title,
@@ -114,9 +129,28 @@ export function selectDigest(candidates: Candidate[], options: SelectOptions): S
     });
   }
 
-  const items = groups
-    .map((g) => g.item)
-    .filter((g) => g.relevance >= options.minRelevance)
-    .slice(0, options.maxItems);
+  const qualified = groups.map((g) => g.item).filter((g) => scoreOf(g) >= options.minRelevance);
+  const wildcard = pickWildcard(
+    groups.map((g) => g.item).filter((g) => scoreOf(g) < options.minRelevance),
+    options,
+  );
+  const items =
+    wildcard && qualified.length > 0 && options.maxItems >= 2
+      ? [...qualified.slice(0, options.maxItems - 1), { ...wildcard, slot: "wildcard" as const }]
+      : qualified.slice(0, options.maxItems);
   return { items, stats: { collected: candidates.length, merged, excluded } };
+}
+
+/** ひとこと枠の1本。質が minQuality 以上で最も高い記事（同点は関心度の高い方）。なければ null */
+function pickWildcard(rest: DigestItem[], options: SelectOptions): DigestItem | null {
+  if (!options.wildcard?.enabled) return null;
+  const minQuality = options.wildcard.minQuality;
+  let best: DigestItem | null = null;
+  for (const item of rest) {
+    if (item.quality === null || item.quality < minQuality) continue;
+    if (!best || item.quality > best.quality! || (item.quality === best.quality && item.relevance > best.relevance)) {
+      best = item;
+    }
+  }
+  return best;
 }

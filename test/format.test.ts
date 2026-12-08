@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { Topic } from "../src/config.js";
 import { editionFor } from "../src/edition.js";
-import { circled, DISCORD_MAX_LENGTH, entryUrl, formatDigest } from "../src/format.js";
+import { circled, DISCORD_MAX_LENGTH, entryUrl, formatDigest, formatLinks, orderItems } from "../src/format.js";
 import type { DigestItem } from "../src/select.js";
 
 const topics: Topic[] = [
@@ -18,6 +18,8 @@ function item(entryId: number, topic: string, relevance: number, overrides: Part
     summary: `要約${entryId}`,
     source: "公式ブログ",
     relevance,
+    quality: null,
+    slot: "main",
     relatedEntryIds: [],
     ...overrides,
   };
@@ -87,5 +89,22 @@ describe("formatDigest", () => {
   it("見出しの Markdown 記号をエスケープする", () => {
     const text = formatDigest({ ...base, items: [item(1, "infra", 9, { headline: "a*b [c](d)" })] });
     expect(text).toContain("a\\*b \\[c\\]\\(d\\)");
+  });
+});
+
+describe("ひとこと枠とフィードバックの案内", () => {
+  it("ひとこと枠は最後の番号に置き、欄の名前を「ひとこと枠」にする", () => {
+    const items = [
+      item(1, "frontend", 9),
+      item(2, "infra", 2, { slot: "wildcard", quality: 9 }),
+      item(3, "infra", 7),
+    ];
+    expect(orderItems(items, topics).map((i) => i.entryId)).toEqual([1, 3, 2]);
+    const text = formatDigest({ ...base, items });
+    expect(text.indexOf("**ひとこと枠**")).toBeGreaterThan(text.indexOf("見出し3"));
+    const links = formatLinks({ ...base, items, feedback: true });
+    expect(links).toContain("③ [見出し2]");
+    expect(links).toContain("· ひとこと枠");
+    expect(links).toContain("番号のリアクション");
   });
 });

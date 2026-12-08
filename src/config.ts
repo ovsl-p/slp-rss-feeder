@@ -50,6 +50,28 @@ export const FeederConfigSchema = z.object({
       duplicateThreshold: z.number().min(0).max(1).default(0.5),
     })
     .prefault({}),
+  /** 「良い／いまいち」のリアクション（Bot で送るときだけ使える） */
+  feedback: z
+    .object({
+      enabled: z.boolean().default(true),
+      /** この日数以内に送った配信のリアクションを、起動のたびに読み直す */
+      collectDays: z.number().int().min(1).max(30).default(7),
+      /** この日数以内のフィードバックから、フィードごとの重みを計算する */
+      windowDays: z.number().int().min(1).max(365).default(30),
+      /** 「良い」1つで関心度に足す重み（「いまいち」は同じだけ引く） */
+      weightPerVote: z.number().min(0).max(5).default(0.5),
+      /** 重みの絶対値の上限 */
+      maxWeight: z.number().min(0).max(10).default(2),
+    })
+    .prefault({}),
+  /** ひとこと枠: 関心度がしきい値に届かない記事から、質の高い1本を最後に混ぜる */
+  wildcard: z
+    .object({
+      enabled: z.boolean().default(true),
+      /** これ以上の質（0〜10）の記事だけを候補にする */
+      minQuality: z.number().int().min(0).max(10).default(7),
+    })
+    .prefault({}),
   rules: z
     .object({
       /** タイトルがこの正規表現に当たる記事は、採点せずに除外する */
