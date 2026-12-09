@@ -106,18 +106,34 @@ export async function addReactions(target: BotTarget, message: PostedMessage, em
   }
 }
 
-/** メッセージに付いているリアクション。メッセージが消されていたら null */
+/** 送信済みのメッセージのリアクションと、送り主 */
+export interface ReactedMessage {
+  reactions: MessageReaction[];
+  authorId: string;
+  authorIsBot: boolean;
+}
+
+/** いま動いている Bot のユーザー ID */
+export async function fetchBotUserId(target: BotTarget): Promise<string> {
+  const res = await request("Discord Bot 情報", `${DISCORD_API}/users/@me`, () => ({ headers: botHeaders(target) }));
+  return ((await res.json()) as { id: string }).id;
+}
+
+/** メッセージに付いているリアクションと送り主。メッセージが消されていたら null */
 export async function fetchReactions(
   target: BotTarget,
   channelId: string,
   messageId: string,
-): Promise<MessageReaction[] | null> {
+): Promise<ReactedMessage | null> {
   try {
     const res = await request("Discord メッセージ取得", `${DISCORD_API}/channels/${channelId}/messages/${messageId}`, () => ({
       headers: botHeaders(target),
     }));
-    const message = (await res.json()) as { reactions?: MessageReaction[] };
-    return message.reactions ?? [];
+    const message = (await res.json()) as {
+      reactions?: MessageReaction[];
+      author: { id: string; bot?: boolean };
+    };
+    return { reactions: message.reactions ?? [], authorId: message.author.id, authorIsBot: message.author.bot === true };
   } catch (error) {
     if (error instanceof Error && error.message.includes(" 404 ")) return null;
     throw error;

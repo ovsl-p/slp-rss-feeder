@@ -16,13 +16,18 @@ export interface MessageReaction {
   me: boolean;
 }
 
-/** Bot 以外の誰かが付けた番号のリアクションを、番号（1〜10）の配列にする */
-export function reactedNumbers(reactions: readonly MessageReaction[]): number[] {
+/**
+ * Bot 以外の誰かが付けた番号のリアクションを、番号（1〜10）の配列にする。
+ * 自分（いま動いている Bot）が付けた分は me で分かる。
+ * byOtherBot は、メッセージを送ったのが別の Bot のとき（Bot を切り替える前の配信）に true にする。
+ * その Bot が付けておいた番号のリアクションも1つずつ引く
+ */
+export function reactedNumbers(reactions: readonly MessageReaction[], { byOtherBot = false } = {}): number[] {
   const numbers: number[] = [];
   for (const reaction of reactions) {
     const index = NUMBER_EMOJIS.indexOf(reaction.emoji.name ?? "");
     if (index === -1) continue;
-    if (reaction.count - (reaction.me ? 1 : 0) > 0) numbers.push(index + 1);
+    if (reaction.count - (reaction.me ? 1 : 0) - (byOtherBot ? 1 : 0) > 0) numbers.push(index + 1);
   }
   return numbers.sort((a, b) => a - b);
 }

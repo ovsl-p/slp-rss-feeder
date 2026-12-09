@@ -20,6 +20,18 @@ describe("reactedNumbers", () => {
       ]),
     ).toEqual([2, 10]);
   });
+
+  it("別の Bot が送ったメッセージでは、その Bot が付けておいた分も引く", () => {
+    expect(
+      reactedNumbers(
+        [
+          { emoji: { name: "1️⃣" }, count: 1, me: false }, // 前の Bot だけ
+          { emoji: { name: "2️⃣" }, count: 2, me: false }, // 前の Bot と利用者
+        ],
+        { byOtherBot: true },
+      ),
+    ).toEqual([2]);
+  });
 });
 
 describe("feedWeights", () => {
