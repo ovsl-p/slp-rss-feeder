@@ -50,6 +50,8 @@ export const FeederConfigSchema = z.object({
       lookbackHours: z.number().int().min(1).max(168).default(24),
       /** 見出しの類似度がこの値以上なら同じ話題としてまとめる（0〜1） */
       duplicateThreshold: z.number().min(0).max(1).default(0.5),
+      /** 1つの話題から載せる本数の上限。空いた枠はほかの話題で埋める。省略すると上限なし */
+      maxPerTopic: z.number().int().min(1).max(20).optional(),
     })
     .prefault({}),
   /** 「良い／いまいち」のリアクション（Bot で送るときだけ使える） */

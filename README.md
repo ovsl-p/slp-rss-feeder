@@ -79,6 +79,7 @@ journalctl -u slp-rss-feeder.service -e      # ログを見る
 | `digest.maxClickbait` | これを超える煽り度の記事は除外（0〜10、既定 4） |
 | `digest.lookbackHours` | これより古い記事は載せない（既定 24時間） |
 | `digest.duplicateThreshold` | 見出しの類似度がこれ以上なら同じ話題としてまとめる（0〜1、既定 0.5） |
+| `digest.maxPerTopic` | 1つの話題から載せる本数の上限。空いた枠はほかの話題で埋め、足りなければ上限を超えて埋める（省略すると上限なし） |
 | `feedback.enabled` | 「良い／いまいち」のリアクションを受け付けるか（Bot で送るときだけ有効、既定 true） |
 | `feedback.collectDays` | この日数以内の配信のリアクションを、起動のたびに読み直す（既定 7日） |
 | `feedback.windowDays` | この日数以内のフィードバックから、フィードの重みを計算する（既定 30日） |
