@@ -4,7 +4,16 @@ import { mapLimit } from "./concurrency.js";
 import { discordTargetFrom, loadEnv, loadFeederConfig } from "./config.js";
 import { type DigestEntry, FeederDb, type SentMessages } from "./db.js";
 import { buildDigestImage } from "./digest-image.js";
-import { type Attachment, addReactions, type BotTarget, fetchReactions, type PostedMessage, postToDiscord } from "./discord.js";
+import {
+  type Attachment,
+  addReactions,
+  type BotTarget,
+  fetchBotUserId,
+  fetchReactions,
+  type PostedMessage,
+  postToDiscord,
+  type ReactedMessage,
+} from "./discord.js";
 import { editionFor } from "./edition.js";
 import { favoriteSources, feedWeights, NUMBER_EMOJIS, numberEmojis, reactedNumbers } from "./feedback.js";
 import { DISLIKE_PROMPT, type FormatInput, formatAltText, formatDigest, formatEmpty, formatLinks, orderItems } from "./format.js";
@@ -191,6 +200,11 @@ async function run(options: { dryRun: boolean; imageOut?: string }): Promise<voi
 /** 過去の配信に付いたリアクションを読み、記事ごとの「良い／いまいち」を更新する */
 async function collectFeedback(db: FeederDb, bot: BotTarget, days: number): Promise<void> {
   const targets = await db.feedbackTargets(days);
+  if (targets.length === 0) return log("フィードバックを読み取る配信はありません");
+  // Bot を切り替える前の配信は、前の Bot が番号のリアクションを付けている。その分を数えない
+  const selfId = await fetchBotUserId(bot);
+  const numbersOf = (message: ReactedMessage) =>
+    reactedNumbers(message.reactions, { byOtherBot: message.authorIsBot && message.authorId !== selfId });
   let likes = 0;
   let dislikes = 0;
   for (const target of targets) {
@@ -199,8 +213,8 @@ async function collectFeedback(db: FeederDb, bot: BotTarget, days: number): Prom
     const disliked = target.dislikeMessageId
       ? await fetchReactions(bot, target.channelId, target.dislikeMessageId)
       : null;
-    const likedNumbers = reactedNumbers(liked);
-    const dislikedNumbers = disliked ? reactedNumbers(disliked) : null;
+    const likedNumbers = numbersOf(liked);
+    const dislikedNumbers = disliked ? numbersOf(disliked) : null;
     await db.saveFeedback(target.digestId, likedNumbers, dislikedNumbers);
     likes += likedNumbers.length;
     dislikes += dislikedNumbers?.length ?? 0;

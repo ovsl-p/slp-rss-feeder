@@ -44,7 +44,7 @@ Miniflux ──取得──▶ feeder DB ──採点(LLM)──▶ 選定 ─�
 | `format.ts` | Discord に送る文章（リンク一覧、0件の1行、代替テキストなど） | `orderItems` `formatLinks` `formatDigest` `formatEmpty` `formatAltText` |
 | `digest-image.ts` | 新聞風の画像の設計図（要素の木）を組み立てる | `buildDigestImage` `splitColumns` |
 | `render.ts` | 設計図を PNG にする | `loadFonts` `renderPng` |
-| `discord.ts` | Discord への送信、リアクションの付与と読み取り | `postToDiscord` `addReactions` `fetchReactions` |
+| `discord.ts` | Discord への送信、リアクションの付与と読み取り | `postToDiscord` `addReactions` `fetchReactions` `fetchBotUserId` |
 
 ## 処理の流れ
 
@@ -99,6 +99,7 @@ Bot で送っているときだけ行う。
 
 - `main.ts` の `collectFeedback` が、`collectDays` 日以内の配信について `fetchReactions` でリアクションを読み、`saveFeedback` で `digest_items` の `liked` と `disliked` に記録する
 - `reactedNumbers` は、リアクションの一覧を番号の一覧に変える。Bot 自身が付けた分（`me`）は数から引く。例: 3️⃣ に Bot とあなたの2件 → `[3]`
+- Bot を切り替える前の配信は、前の Bot が番号のリアクションを付けている。`fetchReactions` で送り主を、`fetchBotUserId` でいまの Bot の ID を調べ、送り主が別の Bot なら、その分も1つずつ引く
 - `feedWeights` は、`windowDays` 日以内の記録から、フィードごとの重みを `(良い − いまいち) × weightPerVote` で計算し、±`maxWeight` に収める。例: 「良い」2つ、「いまいち」0 → +1.0
 - `favoriteSources` は「良い」が多いソースの上位2つ。画像の奥付に出す
 
