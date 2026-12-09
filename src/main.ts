@@ -40,9 +40,9 @@ async function run(options: { dryRun: boolean; imageOut?: string }): Promise<voi
     // 1. 新着の取得
     const miniflux = new MinifluxClient(env.MINIFLUX_API_URL, env.MINIFLUX_API_KEY);
     const latest = await db.latestEntryId();
-    const fetched = await miniflux.fetchEntries(
-      latest === null ? { publishedAfter: lookbackStart } : { afterEntryId: latest },
-    );
+    // 前回より後に Miniflux に入った記事のうち、公開が lookbackHours 以内のものだけを取る。
+    // フィードを追加した直後に入る過去の記事は配信の対象外なので、取り込まない
+    const fetched = await miniflux.fetchEntries({ publishedAfter: lookbackStart, afterEntryId: latest ?? undefined });
     const rules = compileRules(config.rules.blockTitlePatterns);
     await db.insertEntries(
       fetched.map((e) => ({

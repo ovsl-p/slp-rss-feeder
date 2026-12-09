@@ -28,7 +28,7 @@ export interface MinifluxEntry {
 export interface FetchEntriesOptions {
   /** この ID より新しい記事だけ取る（前回の続きから取るとき） */
   afterEntryId?: number;
-  /** この時刻より後に公開された記事だけ取る（初回） */
+  /** この時刻より後に公開された記事だけ取る */
   publishedAfter?: Date;
   pageSize?: number;
   /** 1回の起動で取る最大件数 */

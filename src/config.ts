@@ -52,6 +52,11 @@ export const FeederConfigSchema = z.object({
       duplicateThreshold: z.number().min(0).max(1).default(0.5),
       /** 1つの話題から載せる本数の上限。空いた枠はほかの話題で埋める。省略すると上限なし */
       maxPerTopic: z.number().int().min(1).max(20).optional(),
+      /** 話題ごとに最低限載せる本数。しきい値以上の記事がある話題だけが対象。省略すると0 */
+      minPerTopic: z.number().int().min(0).max(5).optional(),
+    })
+    .refine((d) => d.minPerTopic === undefined || d.maxPerTopic === undefined || d.minPerTopic <= d.maxPerTopic, {
+      message: "digest.minPerTopic は digest.maxPerTopic 以下にしてください",
     })
     .prefault({}),
   /** 「良い／いまいち」のリアクション（Bot で送るときだけ使える） */
