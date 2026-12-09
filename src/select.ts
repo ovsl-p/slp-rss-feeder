@@ -50,6 +50,11 @@ export interface SelectOptions {
   minRelevance: number;
   maxClickbait: number;
   duplicateThreshold: number;
+  /**
+   * 1つの話題から載せる本数の上限。上限で空いた枠は、ほかの話題で埋める。
+   * ほかの話題の記事が足りないときは、上限を超えた記事で埋める。未指定なら上限なし
+   */
+  maxPerTopic?: number;
   /** フィードごとの重み。関心度に足してから並べる（フィードバックから計算する） */
   feedWeights?: ReadonlyMap<number, number>;
   /** ひとこと枠。関心度がしきい値に届かない記事から、質が minQuality 以上で最も高い1本を最後に加える */
@@ -136,9 +141,31 @@ export function selectDigest(candidates: Candidate[], options: SelectOptions): S
   );
   const items =
     wildcard && qualified.length > 0 && options.maxItems >= 2
-      ? [...qualified.slice(0, options.maxItems - 1), { ...wildcard, slot: "wildcard" as const }]
-      : qualified.slice(0, options.maxItems);
+      ? [...pickMain(qualified, options.maxItems - 1, options.maxPerTopic), { ...wildcard, slot: "wildcard" as const }]
+      : pickMain(qualified, options.maxItems, options.maxPerTopic);
   return { items, stats: { collected: candidates.length, merged, excluded } };
+}
+
+/**
+ * 並び順のまま上から count 本を選ぶ。maxPerTopic があれば、同じ話題は上限まで。
+ * 上限のせいで count 本に届かないときは、上限で外した記事を上から足す。選んだ記事は元の並び順で返す
+ */
+function pickMain(sorted: DigestItem[], count: number, maxPerTopic: number | undefined): DigestItem[] {
+  if (maxPerTopic === undefined) return sorted.slice(0, count);
+  const perTopic = new Map<string, number>();
+  const picked = new Set<DigestItem>();
+  for (const item of sorted) {
+    if (picked.size >= count) break;
+    const n = perTopic.get(item.topic) ?? 0;
+    if (n >= maxPerTopic) continue;
+    perTopic.set(item.topic, n + 1);
+    picked.add(item);
+  }
+  for (const item of sorted) {
+    if (picked.size >= count) break;
+    picked.add(item);
+  }
+  return sorted.filter((item) => picked.has(item));
 }
 
 /** ひとこと枠の1本。質が minQuality 以上で最も高い記事（同点は関心度の高い方）。なければ null */

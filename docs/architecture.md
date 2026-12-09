@@ -112,7 +112,7 @@ Bot で送っているときだけ行う。
    - `normalizeUrl` でそろえた URL が同じ
    - 見出しの類似度（`similarity`）が `duplicateThreshold` 以上
    - 元のタイトルの類似度が `duplicateThreshold` 以上
-4. 値が `minRelevance` 以上の記事を、上から `maxItems` 本取る
+4. 値が `minRelevance` 以上の記事を、上から `maxItems` 本取る（`pickMain`）。`maxPerTopic` があれば、同じ話題は上限までにして、空いた枠をほかの話題の記事で埋める。ほかの話題の記事が足りなければ、上限で外した記事を上から足す
 5. ひとこと枠: 値が `minRelevance` に届かない記事のうち、質が `wildcard.minQuality` 以上で最も高い1本を最後に加える。このときは 4. を `maxItems − 1` 本にし、合計を `maxItems` 本に保つ
 
 ひとこと枠の例: 「Zoom独自の映像コーデックにゼロデイRCEを発見した調査記録」は関心度4で基準に届かないが、質が8なので選ばれた。

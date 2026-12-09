@@ -129,3 +129,48 @@ describe("selectDigest のフィードの重みとひとこと枠", () => {
     expect(result.items.map((i) => i.slot)).toEqual(["main"]);
   });
 });
+
+describe("selectDigest の話題ごとの上限", () => {
+  const heads = ["新モデルの発表", "推論APIの値下げ", "エージェントの評価手法", "シンセの新製品", "データベースの障害報告"];
+  let n = 0;
+  const pick = (topic: string, relevance: number) => {
+    const headline = heads[n++ % heads.length]!;
+    return candidate({ topic, relevance, headline, title: headline });
+  };
+  const ai = (relevance: number) => pick("ai", relevance);
+
+  it("上限を超える話題の記事を外し、ほかの話題で埋める", () => {
+    const result = selectDigest(
+      [ai(10), ai(9), ai(8), pick("music", 6), pick("infra", 5)],
+      { ...options, maxItems: 4, maxPerTopic: 2 },
+    );
+    expect(result.items.map((i) => [i.topic, i.relevance])).toEqual([
+      ["ai", 10],
+      ["ai", 9],
+      ["music", 6],
+      ["infra", 5],
+    ]);
+  });
+
+  it("ほかの話題が足りなければ、上限を超えた記事で枠を埋める", () => {
+    const result = selectDigest([ai(10), ai(9), ai(8), pick("music", 6)], {
+      ...options,
+      maxItems: 4,
+      maxPerTopic: 2,
+    });
+    expect(result.items.map((i) => [i.topic, i.relevance])).toEqual([
+      ["ai", 10],
+      ["ai", 9],
+      ["ai", 8],
+      ["music", 6],
+    ]);
+  });
+
+  it("上限を指定しなければ、関心度の高い順に選ぶ", () => {
+    const result = selectDigest([ai(10), ai(9), ai(8), pick("music", 6)], {
+      ...options,
+      maxItems: 3,
+    });
+    expect(result.items.map((i) => i.topic)).toEqual(["ai", "ai", "ai"]);
+  });
+});
