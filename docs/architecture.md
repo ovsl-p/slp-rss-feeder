@@ -58,7 +58,7 @@ Miniflux ──取得──▶ feeder DB ──採点(LLM)──▶ 選定 ─�
 
 ### 1. 取り込み（miniflux.ts、text.ts、rules.ts）
 
-- `fetchEntries` が、前回取り込んだ最後の記事 ID より後の記事を Miniflux から取る（初回は `lookbackHours` 以内に公開された記事）
+- `fetchEntries` が、前回取り込んだ最後の記事 ID より後で、公開が `lookbackHours` 以内の記事を Miniflux から取る（1回に最大1000件）。フィードを追加した直後に Miniflux に入る過去の記事は取り込まない
 - `stripHtml` で本文の HTML タグを外し、`truncate` で1200字に切って `entries` に保存する
 - `matchBlockedTitle` がタイトルを `rules.blockTitlePatterns` の正規表現と照らし、当たったら `blocked_by` にそのパターンを記録する。除外した記事は LLM に送らない
 
@@ -112,7 +112,10 @@ Bot で送っているときだけ行う。
    - `normalizeUrl` でそろえた URL が同じ
    - 見出しの類似度（`similarity`）が `duplicateThreshold` 以上
    - 元のタイトルの類似度が `duplicateThreshold` 以上
-4. 値が `minRelevance` 以上の記事を、上から `maxItems` 本取る（`pickMain`）。`maxPerTopic` があれば、同じ話題は上限までにして、空いた枠をほかの話題の記事で埋める。ほかの話題の記事が足りなければ、上限で外した記事を上から足す
+4. 値が `minRelevance` 以上の記事から `maxItems` 本取る（`pickMain`）。次の順で選ぶ
+   1. 各話題（「other」を除く）から `minPerTopic` 本ずつ、値の高い記事を先に選ぶ
+   2. 残りの枠を値の高い順に埋める。同じ話題は `maxPerTopic` 本まで
+   3. それでも枠が余れば、上限で外した記事を値の高い順に足す
 5. ひとこと枠: 値が `minRelevance` に届かない記事のうち、質が `wildcard.minQuality` 以上で最も高い1本を最後に加える。このときは 4. を `maxItems − 1` 本にし、合計を `maxItems` 本に保つ
 
 ひとこと枠の例: 「Zoom独自の映像コーデックにゼロデイRCEを発見した調査記録」は関心度4で基準に届かないが、質が8なので選ばれた。

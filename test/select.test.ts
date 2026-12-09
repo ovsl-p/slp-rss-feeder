@@ -131,7 +131,7 @@ describe("selectDigest のフィードの重みとひとこと枠", () => {
 });
 
 describe("selectDigest の話題ごとの上限", () => {
-  const heads = ["新モデルの発表", "推論APIの値下げ", "エージェントの評価手法", "シンセの新製品", "データベースの障害報告"];
+  const heads = ["新モデルの発表", "推論APIの値下げ", "エージェントの評価手法", "シンセの新製品", "データベースの障害報告", "ヘッドセットの販売開始", "型定義の改善"];
   let n = 0;
   const pick = (topic: string, relevance: number) => {
     const headline = heads[n++ % heads.length]!;
@@ -164,6 +164,28 @@ describe("selectDigest の話題ごとの上限", () => {
       ["ai", 8],
       ["music", 6],
     ]);
+  });
+
+  it("最低本数の指定があれば、関心度が低めの話題からも先に選ぶ", () => {
+    const result = selectDigest(
+      [ai(10), ai(9), ai(8), ai(7), pick("music", 6), pick("vr", 5)],
+      { ...options, maxItems: 4, maxPerTopic: 3, minPerTopic: 1 },
+    );
+    expect(result.items.map((i) => [i.topic, i.relevance])).toEqual([
+      ["ai", 10],
+      ["ai", 9],
+      ["music", 6],
+      ["vr", 5],
+    ]);
+  });
+
+  it("最低本数は other には使わない", () => {
+    const result = selectDigest([ai(10), ai(9), ai(8), pick("other", 5)], {
+      ...options,
+      maxItems: 3,
+      minPerTopic: 1,
+    });
+    expect(result.items.map((i) => i.topic)).toEqual(["ai", "ai", "ai"]);
   });
 
   it("上限を指定しなければ、関心度の高い順に選ぶ", () => {

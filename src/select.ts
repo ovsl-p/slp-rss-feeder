@@ -55,6 +55,11 @@ export interface SelectOptions {
    * ほかの話題の記事が足りないときは、上限を超えた記事で埋める。未指定なら上限なし
    */
   maxPerTopic?: number;
+  /**
+   * 話題ごとに最低限載せる本数。しきい値以上の記事がある話題からは、関心度が低めでもこの本数までは先に選ぶ。
+   * 「other」（どの話題にも当てはまらない記事）は対象外。未指定なら0
+   */
+  minPerTopic?: number;
   /** フィードごとの重み。関心度に足してから並べる（フィードバックから計算する） */
   feedWeights?: ReadonlyMap<number, number>;
   /** ひとこと枠。関心度がしきい値に届かない記事から、質が minQuality 以上で最も高い1本を最後に加える */
@@ -141,29 +146,41 @@ export function selectDigest(candidates: Candidate[], options: SelectOptions): S
   );
   const items =
     wildcard && qualified.length > 0 && options.maxItems >= 2
-      ? [...pickMain(qualified, options.maxItems - 1, options.maxPerTopic), { ...wildcard, slot: "wildcard" as const }]
-      : pickMain(qualified, options.maxItems, options.maxPerTopic);
+      ? [...pickMain(qualified, options.maxItems - 1, options), { ...wildcard, slot: "wildcard" as const }]
+      : pickMain(qualified, options.maxItems, options);
   return { items, stats: { collected: candidates.length, merged, excluded } };
 }
 
 /**
- * 並び順のまま上から count 本を選ぶ。maxPerTopic があれば、同じ話題は上限まで。
- * 上限のせいで count 本に届かないときは、上限で外した記事を上から足す。選んだ記事は元の並び順で返す
+ * 関心度の高い順に並んだ sorted から count 本を選ぶ。選んだ記事は元の並び順で返す。
+ * 1. 各話題から minPerTopic 本ずつ、関心度の高い記事を先に選ぶ
+ * 2. 残りの枠を上から埋める。同じ話題は maxPerTopic 本まで
+ * 3. それでも count 本に届かなければ、上限で外した記事を上から足す
  */
-function pickMain(sorted: DigestItem[], count: number, maxPerTopic: number | undefined): DigestItem[] {
-  if (maxPerTopic === undefined) return sorted.slice(0, count);
+function pickMain(
+  sorted: DigestItem[],
+  count: number,
+  { minPerTopic = 0, maxPerTopic }: Pick<SelectOptions, "minPerTopic" | "maxPerTopic">,
+): DigestItem[] {
   const perTopic = new Map<string, number>();
   const picked = new Set<DigestItem>();
+  const take = (item: DigestItem) => {
+    picked.add(item);
+    perTopic.set(item.topic, (perTopic.get(item.topic) ?? 0) + 1);
+  };
   for (const item of sorted) {
     if (picked.size >= count) break;
-    const n = perTopic.get(item.topic) ?? 0;
-    if (n >= maxPerTopic) continue;
-    perTopic.set(item.topic, n + 1);
-    picked.add(item);
+    if (item.topic !== "other" && (perTopic.get(item.topic) ?? 0) < minPerTopic) take(item);
   }
   for (const item of sorted) {
     if (picked.size >= count) break;
-    picked.add(item);
+    if (picked.has(item)) continue;
+    if (maxPerTopic !== undefined && (perTopic.get(item.topic) ?? 0) >= maxPerTopic) continue;
+    take(item);
+  }
+  for (const item of sorted) {
+    if (picked.size >= count) break;
+    if (!picked.has(item)) take(item);
   }
   return sorted.filter((item) => picked.has(item));
 }
