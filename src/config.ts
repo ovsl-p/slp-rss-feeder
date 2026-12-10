@@ -71,6 +71,8 @@ export const FeederConfigSchema = z.object({
       weightPerVote: z.number().min(0).max(5).default(0.5),
       /** 重みの絶対値の上限 */
       maxWeight: z.number().min(0).max(10).default(2),
+      /** 「良い」が付いた記事に Miniflux のスターを付けるか */
+      starLiked: z.boolean().default(true),
     })
     .prefault({}),
   /** ひとこと枠: 関心度がしきい値に届かない記事から、質の高い1本を最後に混ぜる */

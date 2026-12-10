@@ -15,6 +15,11 @@ const EntriesResponseSchema = z.object({
   entries: z.array(EntrySchema.loose()).nullable().transform((v) => v ?? []),
 });
 
+const StarStateSchema = z.object({ id: z.number().int(), starred: z.boolean() }).loose();
+
+/** スターを付けた結果。already は付いていた、missing は Miniflux から記事が消えていた */
+export type StarResult = "starred" | "already" | "missing";
+
 export interface MinifluxEntry {
   id: number;
   feedId: number;
@@ -79,15 +84,37 @@ export class MinifluxClient {
     return result.slice(0, maxEntries);
   }
 
+  /**
+   * 記事にスターを付ける。Miniflux の API はスターを切り替える（付いていれば外す）ので、
+   * 先に今の状態を読み、付いていないときだけ切り替える
+   */
+  async starEntry(entryId: number): Promise<StarResult> {
+    const res = await this.request("GET", `/v1/entries/${entryId}`);
+    if (res.status === 404) return "missing";
+    await this.ensureOk(res);
+    const entry = StarStateSchema.parse(await res.json());
+    if (entry.starred) return "already";
+    await this.ensureOk(await this.request("PUT", `/v1/entries/${entryId}/bookmark`));
+    return "starred";
+  }
+
   private async get<T>(path: string, schema: z.ZodType<T>): Promise<T> {
-    const url = `${this.apiUrl.replace(/\/+$/, "")}${path}`;
-    const res = await fetch(url, {
+    const res = await this.request("GET", path);
+    await this.ensureOk(res);
+    return schema.parse(await res.json());
+  }
+
+  private request(method: "GET" | "PUT", path: string): Promise<Response> {
+    return fetch(`${this.apiUrl.replace(/\/+$/, "")}${path}`, {
+      method,
       headers: { "X-Auth-Token": this.apiKey, Accept: "application/json" },
       signal: AbortSignal.timeout(30_000),
     });
+  }
+
+  private async ensureOk(res: Response): Promise<void> {
     if (!res.ok) {
       throw new Error(`Miniflux API ${res.status} ${res.statusText}: ${await res.text()}`);
     }
-    return schema.parse(await res.json());
   }
 }
