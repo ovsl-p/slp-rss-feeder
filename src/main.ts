@@ -20,6 +20,7 @@ import { DISLIKE_PROMPT, type FormatInput, formatAltText, formatDigest, formatEm
 import { ChatClient } from "./llm.js";
 import { MinifluxClient } from "./miniflux.js";
 import { loadFonts, renderPng } from "./render.js";
+import { buildRepeatMessages, parseRepeatResult, type RepeatCheckInput } from "./repeat.js";
 import { compileRules, matchBlockedTitle } from "./rules.js";
 import { buildScoringMessages, parseScore } from "./scoring.js";
 import { selectDigest } from "./select.js";
@@ -103,12 +104,21 @@ async function run(options: { dryRun: boolean; imageOut?: string }): Promise<voi
     // リアクションは 🔟 までなので、フィードバックを受け付けるときは10本までにする
     const maxItems = feedbackOn ? Math.min(config.digest.maxItems, NUMBER_EMOJIS.length) : config.digest.maxItems;
     if (maxItems < config.digest.maxItems) log(`リアクションで評価できるよう、掲載は${maxItems}本までにします`);
-    const selection = selectDigest(candidates, {
-      ...config.digest,
-      maxItems,
-      feedWeights: weights,
-      wildcard: config.wildcard,
-    });
+    // 4. 選定。直近に配信した話題と同じ記事は外し、続報は残す
+    const recent = config.repeat.enabled ? await db.recentItems(config.repeat.recentDays) : [];
+    const selectOptions = { ...config.digest, maxItems, feedWeights: weights, wildcard: config.wildcard, recent };
+    let selection = selectDigest(candidates, selectOptions);
+    if (config.repeat.enabled && config.repeat.llm && selection.toJudge.length > 0) {
+      const input: RepeatCheckInput = { recent, candidates: selection.toJudge };
+      try {
+        const judgments = parseRepeatResult(await llm.completeJson(buildRepeatMessages(input)), input);
+        selection = selectDigest(candidates, { ...selectOptions, judgments });
+        const followUps = selection.items.filter((i) => i.followUp).length;
+        log(`既出の判定: ${judgments.size}件を判定し、既出 ${selection.stats.repeated}件を除外、続報 ${followUps}件`);
+      } catch (error) {
+        log(`既出の判定に失敗したため、URL と見出しの類似度だけで外します: ${errorMessage(error)}`);
+      }
+    }
     const edition = editionFor(now);
     const sourceName = (source: string) => config.sourceNames[source] ?? source;
     const formatInput: FormatInput = {

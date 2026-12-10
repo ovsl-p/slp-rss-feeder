@@ -83,6 +83,16 @@ export const FeederConfigSchema = z.object({
     .prefault({}),
   /** ソース名の短い呼び名。キーは Miniflux のフィード名。画像とテキストの表示にだけ使う */
   sourceNames: z.record(z.string(), z.string().min(1)).default({}),
+  /** 既出の話題: 直近に配信した出来事と同じ記事を外し、続報は「続報」として載せる */
+  repeat: z
+    .object({
+      enabled: z.boolean().default(true),
+      /** この日数以内に配信した記事と比べる */
+      recentDays: z.number().int().min(1).max(14).default(3),
+      /** LLM で同じ出来事かと続報かを判定する。false なら URL と見出しの類似度だけで外す */
+      llm: z.boolean().default(true),
+    })
+    .prefault({}),
   rules: z
     .object({
       /** タイトルがこの正規表現に当たる記事は、採点せずに除外する */

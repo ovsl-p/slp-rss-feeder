@@ -34,7 +34,27 @@ export interface DigestItem {
   slot: DigestSlot;
   /** 同じ話題としてまとめた記事の ID */
   relatedEntryIds: number[];
+  /** 直近に配信した出来事の続報か */
+  followUp?: boolean;
 }
+
+/** 直近に配信した記事。既出の話題を見つけるのに使う */
+export interface RecentItem {
+  entryId: number;
+  headline: string;
+  title: string;
+  url: string;
+}
+
+/**
+ * LLM による既出の判定（repeat.ts）。
+ * new: 新しい出来事、repeat: 直近に配信した出来事と同じ（followUp なら続報）、
+ * sameAs: 今回の候補のうち、上に並ぶ記事と同じ出来事
+ */
+export type RepeatJudgment =
+  | { kind: "new" }
+  | { kind: "repeat"; followUp: boolean }
+  | { kind: "sameAs"; entryId: number };
 
 export interface DigestStats {
   /** 候補になった記事の数 */
@@ -43,6 +63,8 @@ export interface DigestStats {
   merged: number;
   /** ルールまたは煽り度で除外した記事の数 */
   excluded: number;
+  /** 直近に配信した話題と同じとして除外した記事の数 */
+  repeated: number;
 }
 
 export interface SelectOptions {
@@ -64,11 +86,20 @@ export interface SelectOptions {
   feedWeights?: ReadonlyMap<number, number>;
   /** ひとこと枠。関心度がしきい値に届かない記事から、質が minQuality 以上で最も高い1本を最後に加える */
   wildcard?: { enabled: boolean; minQuality: number };
+  /**
+   * 直近に配信した記事。URL が同じ記事は外す。見出しかタイトルが似ている記事は、
+   * judgments で判定されていなければ外す（LLM の判定が使えないときの代わり）
+   */
+  recent?: readonly RecentItem[];
+  /** LLM による既出の判定。記事 ID ごと */
+  judgments?: ReadonlyMap<number, RepeatJudgment>;
 }
 
 export interface Selection {
   items: DigestItem[];
   stats: DigestStats;
+  /** LLM に既出かを判定してもらう候補。関心度の高い順に maxItems の2倍までと、ひとこと枠の候補 */
+  toJudge: DigestItem[];
 }
 
 type Scored = Candidate & { relevance: number; clickbait: number; headline: string };
@@ -139,16 +170,62 @@ export function selectDigest(candidates: Candidate[], options: SelectOptions): S
     });
   }
 
-  const qualified = groups.map((g) => g.item).filter((g) => scoreOf(g) >= options.minRelevance);
+  // 既出の話題を外す
+  const recent = options.recent ?? [];
+  const recentUrls = new Set(recent.map((r) => normalizeUrl(r.url)));
+  const looksRepeated = (g: (typeof groups)[number]) =>
+    recent.some(
+      (r) =>
+        similarity(r.headline, g.item.headline) >= options.duplicateThreshold ||
+        similarity(r.title, g.title) >= options.duplicateThreshold,
+    );
+  let repeated = 0;
+  const removed = new Set<number>();
+  const kept: { item: DigestItem; unconfirmed: boolean }[] = [];
+  for (const g of groups) {
+    const judgment = options.judgments?.get(g.item.entryId);
+    const target = judgment?.kind === "sameAs" ? kept.find((k) => k.item.entryId === judgment.entryId) : undefined;
+    if (
+      [...g.urls].some((url) => recentUrls.has(url)) ||
+      (judgment?.kind === "repeat" && !judgment.followUp) ||
+      (judgment?.kind === "sameAs" && removed.has(judgment.entryId))
+    ) {
+      repeated++;
+      removed.add(g.item.entryId);
+      continue;
+    }
+    if (target) {
+      target.item.relatedEntryIds.push(g.item.entryId, ...g.item.relatedEntryIds);
+      merged++;
+      continue;
+    }
+    if (judgment?.kind === "repeat") g.item.followUp = true;
+    kept.push({ item: g.item, unconfirmed: judgment === undefined && looksRepeated(g) });
+  }
+
+  // LLM に判定してもらう候補は、似ている記事も含めて選ぶ。載せる記事からは、判定のない似ている記事を外す
+  const all = kept.map((k) => k.item);
+  const usable = kept.filter((k) => !k.unconfirmed).map((k) => k.item);
+  repeated += kept.length - usable.length;
+  const toJudgeWildcard = pickWildcard(
+    all.filter((g) => scoreOf(g) < options.minRelevance),
+    options,
+  );
+  const toJudge = [
+    ...all.filter((g) => scoreOf(g) >= options.minRelevance).slice(0, options.maxItems * 2),
+    ...(toJudgeWildcard ? [toJudgeWildcard] : []),
+  ];
+
+  const qualified = usable.filter((g) => scoreOf(g) >= options.minRelevance);
   const wildcard = pickWildcard(
-    groups.map((g) => g.item).filter((g) => scoreOf(g) < options.minRelevance),
+    usable.filter((g) => scoreOf(g) < options.minRelevance),
     options,
   );
   const items =
     wildcard && qualified.length > 0 && options.maxItems >= 2
       ? [...pickMain(qualified, options.maxItems - 1, options), { ...wildcard, slot: "wildcard" as const }]
       : pickMain(qualified, options.maxItems, options);
-  return { items, stats: { collected: candidates.length, merged, excluded } };
+  return { items, stats: { collected: candidates.length, merged, excluded, repeated }, toJudge };
 }
 
 /**

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { type Candidate, selectDigest } from "../src/select.js";
+import { type Candidate, type RepeatJudgment, selectDigest } from "../src/select.js";
 
 let nextId = 1;
 function candidate(overrides: Partial<Candidate>): Candidate {
@@ -35,7 +35,7 @@ describe("selectDigest", () => {
       options,
     );
     expect(result.items.map((i) => i.headline)).toEqual(["残る記事"]);
-    expect(result.stats).toEqual({ collected: 3, merged: 0, excluded: 2 });
+    expect(result.stats).toEqual({ collected: 3, merged: 0, excluded: 2, repeated: 0 });
   });
 
   it("関心度の高い順に、しきい値以上を最大件数まで選ぶ", () => {
@@ -194,5 +194,79 @@ describe("selectDigest の話題ごとの上限", () => {
       maxItems: 3,
     });
     expect(result.items.map((i) => i.topic)).toEqual(["ai", "ai", "ai"]);
+  });
+});
+
+describe("selectDigest の既出の話題", () => {
+  const recent = [
+    { entryId: 900, headline: "HashiCorp、HCP Terraformへの不正アクセスを公表", title: "HashiCorp discloses", url: "https://hashicorp.example/news" },
+  ];
+  const hashicorp = () =>
+    candidate({ headline: "HashiCorpがHCP Terraform環境への不正アクセスを検知", title: "HCP Terraform 不正アクセス", relevance: 9 });
+  const other = () => candidate({ headline: "シンセサイザーの新製品が発売", title: "新しいシンセ", relevance: 7 });
+
+  it("直近に配信した記事と URL が同じなら外す", () => {
+    const result = selectDigest(
+      [candidate({ url: "https://www.hashicorp.example/news/?utm_source=x", headline: "別の言い回しの見出し", title: "別のタイトル" }), other()],
+      { ...options, recent },
+    );
+    expect(result.items.map((i) => i.headline)).toEqual(["シンセサイザーの新製品が発売"]);
+    expect(result.stats.repeated).toBe(1);
+  });
+
+  it("見出しが似ていて判定がなければ外すが、判定の候補には入れる", () => {
+    const result = selectDigest([hashicorp(), other()], { ...options, recent });
+    expect(result.items.map((i) => i.headline)).toEqual(["シンセサイザーの新製品が発売"]);
+    expect(result.toJudge.map((i) => i.headline)).toContain("HashiCorpがHCP Terraform環境への不正アクセスを検知");
+  });
+
+  it("LLM が新しい出来事と判定したら、似ていても残す", () => {
+    const h = hashicorp();
+    const result = selectDigest([h, other()], { ...options, recent, judgments: new Map([[h.entryId, { kind: "new" }]]) });
+    expect(result.items).toHaveLength(2);
+    expect(result.stats.repeated).toBe(0);
+  });
+
+  it("既出と判定したら外し、続報なら印を付けて残す", () => {
+    const a = candidate({ headline: "AWSの障害の原因が判明", title: "AWS障害の原因", relevance: 9 });
+    const b = candidate({ headline: "Nuxtの新バージョンを公開", title: "Nuxt 新版", relevance: 8 });
+    const result = selectDigest([a, b, other()], {
+      ...options,
+      recent,
+      judgments: new Map([
+        [a.entryId, { kind: "repeat", followUp: true }],
+        [b.entryId, { kind: "repeat", followUp: false }],
+      ]),
+    });
+    expect(result.items.map((i) => [i.headline, i.followUp ?? false])).toEqual([
+      ["AWSの障害の原因が判明", true],
+      ["シンセサイザーの新製品が発売", false],
+    ]);
+    expect(result.stats.repeated).toBe(1);
+  });
+
+  it("今回の候補どうしで同じ出来事なら、上の記事の関連記事にまとめる", () => {
+    const a = candidate({ headline: "HashiCorpのCI侵害を受け、利用者が取るべき対応", title: "CI侵害の対応", relevance: 9 });
+    const b = candidate({ headline: "HashiCorpがCIシステムへの侵害を公表", title: "CI侵害の公表", relevance: 8 });
+    const result = selectDigest([a, b, other()], {
+      ...options,
+      judgments: new Map([[b.entryId, { kind: "sameAs", entryId: a.entryId }]]),
+    });
+    expect(result.items.map((i) => i.headline)).toEqual(["HashiCorpのCI侵害を受け、利用者が取るべき対応", "シンセサイザーの新製品が発売"]);
+    expect(result.items[0]!.relatedEntryIds).toEqual([b.entryId]);
+  });
+
+  it("まとめる先の記事が既出で外れていたら、その記事も外す", () => {
+    const a = candidate({ headline: "Datadogがプロキシを公開", title: "プロキシ公開", relevance: 9 });
+    const b = candidate({ headline: "PG Proxyの使い方", title: "PG Proxy", relevance: 8 });
+    const result = selectDigest([a, b, other()], {
+      ...options,
+      judgments: new Map<number, RepeatJudgment>([
+        [a.entryId, { kind: "repeat", followUp: false }],
+        [b.entryId, { kind: "sameAs", entryId: a.entryId }],
+      ]),
+    });
+    expect(result.items.map((i) => i.headline)).toEqual(["シンセサイザーの新製品が発売"]);
+    expect(result.stats.repeated).toBe(2);
   });
 });

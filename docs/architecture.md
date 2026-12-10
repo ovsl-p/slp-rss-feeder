@@ -38,7 +38,8 @@ Miniflux ──取得──▶ feeder DB ──採点(LLM)──▶ 選定 ─�
 | `llm.ts` | OpenAI 互換の Chat Completions API を呼ぶ | `ChatClient.completeJson` |
 | `concurrency.ts` | 最大 N 件ずつ並列に処理する | `mapLimit` |
 | `feedback.ts` | リアクションの集計とフィードごとの重み | `reactedNumbers` `feedWeights` `favoriteSources` |
-| `select.ts` | 載せる記事を選ぶ。除外、まとめ、ひとこと枠 | `selectDigest` |
+| `select.ts` | 載せる記事を選ぶ。除外、まとめ、既出の話題、ひとこと枠 | `selectDigest` |
+| `repeat.ts` | 既出の判定。LLM への指示文を作り、返事を判定にする | `buildRepeatMessages` `parseRepeatResult` |
 | `url.ts` | 同じ記事を指す URL を同じ文字列にそろえる | `normalizeUrl` |
 | `edition.ts` | 起動時刻から朝刊・昼刊・夕刊を決める | `editionFor` `nextDeliveryLabel` |
 | `format.ts` | Discord に送る文章（リンク一覧、0件の1行、代替テキストなど） | `orderItems` `formatLinks` `formatDigest` `formatEmpty` `formatAltText` |
@@ -103,9 +104,9 @@ Bot で送っているときだけ行う。
 - `feedWeights` は、`windowDays` 日以内の記録から、フィードごとの重みを `(良い − いまいち) × weightPerVote` で計算し、±`maxWeight` に収める。例: 「良い」2つ、「いまいち」0 → +1.0
 - `favoriteSources` は「良い」が多いソースの上位2つ。画像の奥付に出す
 
-### 4. 選定（select.ts、url.ts、text.ts）
+### 4. 選定（select.ts、repeat.ts、url.ts、text.ts）
 
-`selectDigest` が、まだ配信していない `lookbackHours` 以内の記事から選ぶ。
+`selectDigest` が、まだ配信していない `lookbackHours` 以内の記事から選ぶ。`main.ts` は既出の判定のために2回呼ぶ（後述）。
 
 1. ルールに当たった記事と、煽り度が `maxClickbait` を超える記事を除外する。採点に失敗した記事は次回に回す
 2. 関心度にフィードの重みを足した値の高い順に並べる
@@ -113,11 +114,23 @@ Bot で送っているときだけ行う。
    - `normalizeUrl` でそろえた URL が同じ
    - 見出しの類似度（`similarity`）が `duplicateThreshold` 以上
    - 元のタイトルの類似度が `duplicateThreshold` 以上
-4. 値が `minRelevance` 以上の記事から `maxItems` 本取る（`pickMain`）。次の順で選ぶ
+4. 既出の話題を外す（`repeat.enabled` のとき）。`repeat.recentDays` 日以内に配信した記事（`db.recentItems`）と比べる
+   - URL が同じ記事は外す
+   - LLM の判定（後述）で「既出」なら外し、「続報」なら `followUp` の印を付けて残す。「今回の候補のうち上の記事と同じ出来事」なら、その記事の「関連 +N件」にまとめる
+   - LLM の判定がない記事のうち、見出しかタイトルの類似度が `duplicateThreshold` 以上のものは外す（LLM が使えないときの代わり）
+5. 値が `minRelevance` 以上の記事から `maxItems` 本取る（`pickMain`）。次の順で選ぶ
    1. 各話題（「other」を除く）から `minPerTopic` 本ずつ、値の高い記事を先に選ぶ
    2. 残りの枠を値の高い順に埋める。同じ話題は `maxPerTopic` 本まで
    3. それでも枠が余れば、上限で外した記事を値の高い順に足す
-5. ひとこと枠: 値が `minRelevance` に届かない記事のうち、質が `wildcard.minQuality` 以上で最も高い1本を最後に加える。このときは 4. を `maxItems − 1` 本にし、合計を `maxItems` 本に保つ
+6. ひとこと枠: 値が `minRelevance` に届かない記事のうち、質が `wildcard.minQuality` 以上で最も高い1本を最後に加える。このときは 5. を `maxItems − 1` 本にし、合計を `maxItems` 本に保つ
+
+**既出の判定（repeat.ts）**: `main.ts` は1回目の `selectDigest` が返す `toJudge`（値の高い順に `maxItems` の2倍までと、ひとこと枠の候補）を LLM に渡す。
+
+- `buildRepeatMessages` が、直近に配信した記事の見出し（r1, r2, …）と候補の見出し・要約（c1, c2, …）を並べ、候補ごとに `sameAs`（同じ出来事の id）と `followUp`（新しい事実が中心か）を JSON で答えさせる
+- `parseRepeatResult` が返事を記事 ID ごとの判定（`new` / `repeat` / `sameAs`）にする。存在しない id や、下に並ぶ候補を指す `sameAs` は `new` として扱う
+- 判定を `judgments` に渡して、`selectDigest` をもう一度呼ぶ。LLM の呼び出しに失敗したら、1回目の結果（URL と類似度だけで外したもの）で続ける
+
+例: 12月10日の昼刊では「HashiCorpがHCP Terraform環境への不正アクセスを検知」が、同じ日の朝刊の「HashiCorp、HCP Terraformへの不正アクセスを公表」と同じ出来事なのに載った（見出しの類似度は0.70）。12月9日の朝刊の「HashiCorpのCI侵害を受け、Terraform利用者が取るべき対応を解説」と「HashiCorpがCIシステムへの侵害を公表、セキュリティ更新を告知」は類似度0.19で、文字の比較だけでは見分けられない。これらを外したり、続報として残したりするのが既出の判定の役目
 
 ひとこと枠の例: 「Zoom独自の映像コーデックにゼロデイRCEを発見した調査記録」は関心度4で基準に届かないが、質が8なので選ばれた。
 
@@ -158,6 +171,8 @@ https://www.example.com/post/?utm_source=x&b=2&a=1#top
 | `formatDigest` | 画像を作れなかったとき。要約入りのテキストで、その旨を書く |
 | `formatEmpty` | 載せる記事がなかったとき。確認した件数と次回の配信を1行で |
 | `formatAltText` | 画像の代替テキスト（1024字まで） |
+
+続報の記事には、リンク一覧・代替テキスト・画像のメタ行に「続報」と付ける。件数の行（`countsLabel`）には、既出の話題として外した数も出す。
 | `DISLIKE_PROMPT` | ダイジェストの直後に送る「いまいち」用のメッセージ |
 
 ### 6. 送信と記録（discord.ts、db.ts）

@@ -20,6 +20,8 @@ export interface FormatInput {
 
 /** ひとこと枠の見出し */
 export const WILDCARD_LABEL = "ひとこと枠";
+/** 直近に配信した出来事の続報に添える言葉 */
+export const FOLLOW_UP_LABEL = "続報";
 
 /** 記事を載せる欄の名前。ひとこと枠以外は話題の名前 */
 export function sectionLabel(item: DigestItem, topics: readonly Topic[]): string {
@@ -99,7 +101,7 @@ function render(input: FormatInput, items: DigestItem[], summaries: number): str
     const related = item.relatedEntryIds.length > 0 ? ` · 関連 +${item.relatedEntryIds.length}件` : "";
     const url = entryUrl(input.minifluxBaseUrl, item.feedId, item.entryId);
     lines.push(`${circled(index + 1)} [${escapeMarkdown(item.headline)}](<${url}>)`);
-    const meta = `-# ${escapeMarkdown(item.source)}${related}`;
+    const meta = `-# ${item.followUp ? `${FOLLOW_UP_LABEL} · ` : ""}${escapeMarkdown(item.source)}${related}`;
     if (index < summaries && item.summary) {
       lines.push(`${escapeMarkdown(item.summary)}`, meta);
     } else {
@@ -123,6 +125,7 @@ export function formatLinks(input: FormatInput): string {
   const links = ordered.map(
     (item, index) =>
       `${circled(index + 1)} [${escapeMarkdown(item.headline)}](<${entryUrl(input.minifluxBaseUrl, item.feedId, item.entryId)}>)` +
+      (item.followUp ? ` · ${FOLLOW_UP_LABEL}` : "") +
       (item.slot === "wildcard" ? ` · ${WILDCARD_LABEL}` : ""),
   );
   for (let count = links.length; count >= 0; count--) {
@@ -151,6 +154,7 @@ export function countsLabel(stats: DigestStats): string {
     `${stats.collected}件から選びました`,
     ...(stats.merged > 0 ? [`似た記事${stats.merged}件をまとめました`] : []),
     ...(stats.excluded > 0 ? [`${stats.excluded}件を除外（タイトルの条件・煽り度）`] : []),
+    ...(stats.repeated > 0 ? [`既出の話題${stats.repeated}件を除外`] : []),
   ].join(" · ");
 }
 
@@ -159,7 +163,8 @@ export function formatAltText(input: Pick<FormatInput, "title" | "edition" | "it
   const ordered = orderItems(input.items, input.topics);
   let text = `${input.title} ${input.edition.dateLabel} ${input.edition.name}、${ordered.length}本。`;
   for (const [index, item] of ordered.entries()) {
-    const line = `${index + 1}. ${item.headline}${item.slot === "wildcard" ? `（${WILDCARD_LABEL}）` : ""}。`;
+    const labels = [...(item.followUp ? [FOLLOW_UP_LABEL] : []), ...(item.slot === "wildcard" ? [WILDCARD_LABEL] : [])];
+    const line = `${index + 1}. ${item.headline}${labels.length > 0 ? `（${labels.join("・")}）` : ""}。`;
     if (Array.from(text + line).length > ALT_TEXT_MAX_LENGTH) break;
     text += line;
   }

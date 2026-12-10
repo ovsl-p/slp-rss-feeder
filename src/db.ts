@@ -1,6 +1,6 @@
 import pg from "pg";
 import type { Score } from "./scoring.js";
-import type { Candidate, DigestSlot } from "./select.js";
+import type { Candidate, DigestSlot, RecentItem } from "./select.js";
 
 export interface NewEntry {
   entryId: number;
@@ -196,6 +196,20 @@ export class FeederDb {
       summary: r.summary,
       quality: r.quality,
     }));
+  }
+
+  /** 指定日数以内に配信した記事（画像とリンク一覧に載せた記事） */
+  async recentItems(days: number): Promise<RecentItem[]> {
+    const { rows } = await this.pool.query<{ entry_id: string; headline: string; title: string; url: string }>(
+      `SELECT e.entry_id, e.headline, e.title, e.url
+       FROM digest_items n
+       JOIN digests d ON d.id = n.digest_id
+       JOIN entries e ON e.entry_id = n.entry_id
+       WHERE d.sent_at > now() - make_interval(days => $1) AND e.headline IS NOT NULL
+       ORDER BY d.sent_at DESC, n.number`,
+      [days],
+    );
+    return rows.map((r) => ({ entryId: Number(r.entry_id), headline: r.headline, title: r.title, url: r.url }));
   }
 
   /**

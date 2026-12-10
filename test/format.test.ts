@@ -28,7 +28,7 @@ function item(entryId: number, topic: string, relevance: number, overrides: Part
 const base = {
   title: "ovsl press",
   edition: editionFor(new Date("2026-12-08T22:20:00Z")), // 12/9 7:20 JST
-  stats: { collected: 42, merged: 6, excluded: 5 },
+  stats: { collected: 42, merged: 6, excluded: 5, repeated: 0 },
   topics,
   minifluxBaseUrl: "https://miniflux.example.ts.net/",
 };
