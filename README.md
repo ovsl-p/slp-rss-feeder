@@ -19,6 +19,7 @@ RSSフィード → Miniflux（常駐） → PostgreSQL
 
 ```sh
 cp .env.example .env   # パスワードなどを書き換える
+docker network create shared   # 初回だけ。別の compose のコンテナから Miniflux を使うためのネットワーク
 docker compose up -d
 ```
 
@@ -29,6 +30,8 @@ sudo tailscale serve --bg 8080
 ```
 
 `.env` の `MINIFLUX_BASE_URL` は Tailscale で開くときの URL にしてください。配信する記事リンクもこの URL から作ります。
+
+別の compose で動くコンテナ（Hermes Agent など）から Miniflux の API を使うときは、そのコンテナも `shared` ネットワークに入れ、`http://miniflux:8080` を呼びます。PostgreSQL は `shared` に入れていないので、そちらからは届きません。
 
 ### 2. バッチジョブを設定する
 

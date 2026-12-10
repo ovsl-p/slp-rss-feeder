@@ -15,6 +15,20 @@ Miniflux ──取得──▶ feeder DB ──採点(LLM)──▶ 選定 ─�
                       └──────── リアクションを読む（次回の起動時）─────┘
 ```
 
+### コンテナとネットワーク
+
+Miniflux と PostgreSQL は `docker-compose.yml` で常駐させる。ネットワークは2つ。
+
+| ネットワーク | 入っているもの | 用途 |
+| --- | --- | --- |
+| `slp-rss-feeder_default`（compose が作る） | `miniflux`、`db` | Miniflux が PostgreSQL に接続する |
+| `shared`（compose の外で作る） | `miniflux`、Hermes Agent（`/root/hermes` の compose） | Hermes Agent が `http://miniflux:8080` で Miniflux の API を呼ぶ |
+
+- `db` は `shared` に入れない。`shared` 側のコンテナから PostgreSQL には届かない
+- `shared` はどちらの compose も作っていないので、どちらを `docker compose down` しても消えない。片方だけで再起動できる
+- `shared` を消してしまうと（`docker network rm` や、使うコンテナが止まっているときの `docker network prune`）、両方とも起動できなくなる。`docker network create shared` で作り直せば戻る
+- バッチジョブはコンテナではなく VPS 上で動くので、`127.0.0.1:8080`（Miniflux）と `127.0.0.1:5432`（PostgreSQL）に接続する
+
 ファイルは2種類に分けている。
 
 | 種類 | ファイル | テスト |
