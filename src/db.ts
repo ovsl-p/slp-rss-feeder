@@ -97,6 +97,10 @@ CREATE TABLE IF NOT EXISTS digest_items (
   disliked  boolean NOT NULL DEFAULT false,
   PRIMARY KEY (digest_id, number)
 );
+
+-- 「良い」が付いた記事に Miniflux のスターを付けた時刻。付け終えた記事は二度と触らない
+-- （あとで Miniflux の画面でスターを外しても、付け直さない）
+ALTER TABLE entries ADD COLUMN IF NOT EXISTS starred_at timestamptz;
 `;
 
 /** 採点結果と配信履歴を保存する feeder データベース。 */
@@ -284,6 +288,22 @@ export class FeederDb {
        WHERE digest_id = $1`,
       [digestId, liked, disliked],
     );
+  }
+
+  /** 「良い」が付いていて、まだ Miniflux のスターを付けていない記事の ID */
+  async entriesToStar(): Promise<number[]> {
+    const { rows } = await this.pool.query<{ entry_id: string }>(
+      `SELECT DISTINCT di.entry_id FROM digest_items di
+       JOIN entries e ON e.entry_id = di.entry_id
+       WHERE di.liked AND e.starred_at IS NULL
+       ORDER BY di.entry_id`,
+    );
+    return rows.map((r) => Number(r.entry_id));
+  }
+
+  /** スターを付け終えた印を付ける */
+  async markStarred(entryId: number): Promise<void> {
+    await this.pool.query("UPDATE entries SET starred_at = now() WHERE entry_id = $1", [entryId]);
   }
 
   /** 指定日数以内の配信について、フィードごとに「良い／いまいち」を数える */

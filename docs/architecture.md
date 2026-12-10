@@ -19,7 +19,7 @@ Miniflux ──取得──▶ feeder DB ──採点(LLM)──▶ 選定 ─�
 
 | 種類 | ファイル | テスト |
 | --- | --- | --- |
-| 外部とやりとりする | `miniflux.ts` `llm.ts` `discord.ts` `db.ts` `render.ts` | なし（dry-run で確かめる） |
+| 外部とやりとりする | `miniflux.ts` `llm.ts` `discord.ts` `db.ts` `render.ts` | `miniflux.ts` のスターだけ fetch を差し替えて確かめる。ほかは dry-run で確かめる |
 | 入力から出力を計算するだけ | `config.ts` `rules.ts` `scoring.ts` `feedback.ts` `select.ts` `url.ts` `text.ts` `edition.ts` `format.ts` `digest-image.ts` `concurrency.ts` | `test/*.test.ts` |
 
 外部 API を呼ばない部分は、ネットワークなしで結果を確かめられる。
@@ -28,10 +28,10 @@ Miniflux ──取得──▶ feeder DB ──採点(LLM)──▶ 選定 ─�
 
 | ファイル | 役割 | 主な関数・クラス |
 | --- | --- | --- |
-| `main.ts` | 1回の起動で行う処理の順番。`--dry-run` と `--image-out` の扱い | `run` `collectFeedback` |
+| `main.ts` | 1回の起動で行う処理の順番。`--dry-run` と `--image-out` の扱い | `run` `collectFeedback` `starLikedEntries` |
 | `config.ts` | `.env` と `config.json` を読み、形を検査する | `loadEnv` `loadFeederConfig` `discordTargetFrom` |
 | `db.ts` | feeder データベースの読み書きをすべて受け持つ | `FeederDb` |
-| `miniflux.ts` | Miniflux の API から新着記事を取る | `MinifluxClient.fetchEntries` |
+| `miniflux.ts` | Miniflux の API から新着記事を取る。「良い」の記事にスターを付ける | `MinifluxClient.fetchEntries` `MinifluxClient.starEntry` |
 | `text.ts` | HTML の除去、文字数での切り詰め、見出しの類似度 | `stripHtml` `truncate` `similarity` |
 | `rules.ts` | タイトルの正規表現で煽り記事を除外する | `matchBlockedTitle` |
 | `scoring.ts` | LLM への採点の指示文を作り、返事を検査する | `buildScoringMessages` `parseScore` |
@@ -94,7 +94,7 @@ Miniflux ──取得──▶ feeder DB ──採点(LLM)──▶ 選定 ─�
 | quality | 関心と切り離した、記事そのものの読む価値。ひとこと枠の基準 |
 | clickbait | 見出しの煽りの強さ。`maxClickbait` を超えると除外 |
 
-### 3. フィードバック（feedback.ts、discord.ts）
+### 3. フィードバック（feedback.ts、discord.ts、miniflux.ts）
 
 Bot で送っているときだけ行う。
 
@@ -103,6 +103,11 @@ Bot で送っているときだけ行う。
 - Bot を切り替える前の配信は、前の Bot が番号のリアクションを付けている。`fetchReactions` で送り主を、`fetchBotUserId` でいまの Bot の ID を調べ、送り主が別の Bot なら、その分も1つずつ引く
 - `feedWeights` は、`windowDays` 日以内の記録から、フィードごとの重みを `(良い − いまいち) × weightPerVote` で計算し、±`maxWeight` に収める。例: 「良い」2つ、「いまいち」0 → +1.0
 - `favoriteSources` は「良い」が多いソースの上位2つ。画像の奥付に出す
+- `starLikedEntries`（`main.ts`）は、「良い」が付いていて `entries.starred_at` が空の記事に、`starEntry` で Miniflux のスターを付ける。あとで Miniflux の「スター付き」で見返せる
+  - Miniflux の API はスターを切り替える（付いていれば外す）ので、`starEntry` は先に記事を読み、付いていないときだけ切り替える
+  - 付け終えたら `starred_at` に時刻を入れ、二度と触らない。Miniflux の画面でスターを外しても付け直さず、「良い」を外してもスターは外さない
+  - Miniflux から消えていた記事（404）も、付け終えた扱いにする
+  - dry-run では付けず、対象の件数だけログに出す。`feedback.starLiked` を false にすると付けない
 
 ### 4. 選定（select.ts、repeat.ts、url.ts、text.ts）
 
@@ -188,7 +193,7 @@ Miniflux のデータベースとは別に、同じ PostgreSQL の `feeder` デ�
 
 | 表 | 1行の単位 | 主な列 |
 | --- | --- | --- |
-| `entries` | 記事 | `entry_id`（Miniflux の ID）、`feed_id`、`title`、`url`、`source`、`excerpt`、`blocked_by`、`relevance`、`quality`、`clickbait`、`topic`、`headline`、`summary`、`score_error`、`digest_id` |
+| `entries` | 記事 | `entry_id`（Miniflux の ID）、`feed_id`、`title`、`url`、`source`、`excerpt`、`blocked_by`、`relevance`、`quality`、`clickbait`、`topic`、`headline`、`summary`、`score_error`、`digest_id`、`starred_at`（Miniflux のスターを付けた時刻） |
 | `digests` | 配信1回 | `id`、`edition`、`sent_at`、`item_count`、`channel_id`、`message_id`、`dislike_message_id` |
 | `digest_items` | 配信に載った記事 | `digest_id`、`number`、`entry_id`、`feed_id`、`slot`（`main` か `wildcard`）、`liked`、`disliked` |
 

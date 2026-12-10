@@ -18,7 +18,7 @@ import { editionFor } from "./edition.js";
 import { favoriteSources, feedWeights, NUMBER_EMOJIS, numberEmojis, reactedNumbers } from "./feedback.js";
 import { DISLIKE_PROMPT, type FormatInput, formatAltText, formatDigest, formatEmpty, formatLinks, orderItems } from "./format.js";
 import { ChatClient } from "./llm.js";
-import { MinifluxClient } from "./miniflux.js";
+import { MinifluxClient, type StarResult } from "./miniflux.js";
 import { loadFonts, renderPng } from "./render.js";
 import { buildRepeatMessages, parseRepeatResult, type RepeatCheckInput } from "./repeat.js";
 import { compileRules, matchBlockedTitle } from "./rules.js";
@@ -31,7 +31,8 @@ import { stripHtml, truncate } from "./text.js";
  * 1回の起動で行う処理。
  * 1. Miniflux から前回以降の新着を取り、feeder DB に保存する（ルールに当たった記事は除外の印を付ける）
  * 2. まだ採点していない記事を LLM で採点する
- * 3. 過去の配信に付いた「良い／いまいち」のリアクションを読み、フィードごとの重みを計算する
+ * 3. 過去の配信に付いた「良い／いまいち」のリアクションを読み、フィードごとの重みを計算する。
+ *    「良い」が付いた記事には Miniflux のスターを付け、あとで見返せるようにする
  * 4. 配信していない記事から上位とひとこと枠を選び、新聞風の画像と番号付きリンクを Discord に送る（掲載する記事がなければ送らない）
  *    Bot で送るときは、番号のリアクションを付けてフィードバックを受け付ける
  * 5. 今回検討した記事に配信済みの印を付ける（採点に失敗した記事は次回に回す）
@@ -94,6 +95,13 @@ async function run(options: { dryRun: boolean; imageOut?: string }): Promise<voi
         await collectFeedback(db, bot, config.feedback.collectDays);
       } catch (error) {
         log(`フィードバックの読み取りに失敗しました（前回までの結果で続けます）: ${errorMessage(error)}`);
+      }
+    }
+    if (feedbackOn && config.feedback.starLiked) {
+      try {
+        await starLikedEntries(db, miniflux, options.dryRun);
+      } catch (error) {
+        log(`スターを付けられませんでした（次回また試します）: ${errorMessage(error)}`);
       }
     }
     const feedbackStats = config.feedback.enabled ? await db.feedFeedback(config.feedback.windowDays) : [];
@@ -230,6 +238,24 @@ async function collectFeedback(db: FeederDb, bot: BotTarget, days: number): Prom
     dislikes += dislikedNumbers?.length ?? 0;
   }
   log(`フィードバックを読み取り（配信 ${targets.length}件、良い ${likes}・いまいち ${dislikes}）`);
+}
+
+/** 「良い」が付いた記事のうち、まだの記事に Miniflux のスターを付ける。dry-run では件数だけ出す */
+async function starLikedEntries(db: FeederDb, miniflux: MinifluxClient, dryRun: boolean): Promise<void> {
+  const ids = await db.entriesToStar();
+  if (ids.length === 0) return;
+  if (dryRun) return log(`dry-run のためスターを付けません（対象 ${ids.length}件）`);
+  const counts: Record<StarResult, number> = { starred: 0, already: 0, missing: 0 };
+  for (const id of ids) {
+    counts[await miniflux.starEntry(id)]++;
+    await db.markStarred(id);
+  }
+  log(
+    `「良い」の記事にスターを付けました（${counts.starred}件` +
+      (counts.already > 0 ? `、付いていた ${counts.already}件` : "") +
+      (counts.missing > 0 ? `、Miniflux から消えていた ${counts.missing}件` : "") +
+      "）",
+  );
 }
 
 function errorMessage(error: unknown): string {
