@@ -1,7 +1,7 @@
 import { loadDefaultJapaneseParser } from "budoux";
 import type { Topic } from "./config.js";
 import { type Edition, DELIVERY_TIME, nextDeliveryLabel } from "./edition.js";
-import { countsLabel, type FormatInput, orderItems, sectionLabel, WILDCARD_LABEL } from "./format.js";
+import { countsLabel, FOLLOW_UP_LABEL, type FormatInput, orderItems, sectionLabel, WILDCARD_LABEL } from "./format.js";
 import type { DigestItem, DigestStats } from "./select.js";
 
 /**
@@ -366,13 +366,21 @@ function phrases(text: string, style: Record<string, string | number>): ImageNod
   );
 }
 
-/** 話題名（トップ記事だけ）・ソース名・関連件数。ソース名が長ければ1行に収めて省略する */
+/**
+ * 続報の印・話題名（トップ記事だけ）・ソース名・関連件数。ソース名が長ければ1行に収めて省略する
+ */
 function metaNode(item: DigestItem, fontSize: number, label: string | null, color = COLOR.meta): ImageNode {
   const related = item.relatedEntryIds.length;
   const parts = [...(label ? [label] : []), item.source].join(" · ");
   return h(
     "div",
     { display: "flex", fontSize, color, minWidth: 0 },
+    ...(item.followUp
+      ? [
+          h("span", { color: COLOR.accent, fontWeight: 700, whiteSpace: "nowrap", flexShrink: 0 }, FOLLOW_UP_LABEL),
+          h("span", { whiteSpace: "nowrap", flexShrink: 0 }, "\u00a0·\u00a0"),
+        ]
+      : []),
     h("span", { overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", flexShrink: 1, minWidth: 0 }, parts),
     ...(related > 0 ? [h("span", { whiteSpace: "nowrap", flexShrink: 0 }, ` · 関連 +${related}件`)] : []),
   );

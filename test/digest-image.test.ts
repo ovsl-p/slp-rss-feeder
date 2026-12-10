@@ -37,7 +37,7 @@ const input = {
   title: "ovsl press",
   edition: morning,
   items: [item(1, "music", 9), item(2, "infra", 8, 2), item(3, "music", 7)],
-  stats: { collected: 30, merged: 2, excluded: 4 },
+  stats: { collected: 30, merged: 2, excluded: 4, repeated: 0 },
   topics,
   minifluxBaseUrl: "https://feeder.example.ts.net",
 };
@@ -63,7 +63,7 @@ describe("buildDigestImage", () => {
   });
 
   it("0件の数は奥付に載せない", () => {
-    const all = texts(buildDigestImage({ ...input, stats: { collected: 12, merged: 0, excluded: 0 } })).join("\n");
+    const all = texts(buildDigestImage({ ...input, stats: { collected: 12, merged: 0, excluded: 0, repeated: 0 } })).join("\n");
     expect(all).toContain("12件から選びました");
     expect(all).not.toContain("まとめました");
     expect(all).not.toContain("除外");
@@ -102,9 +102,19 @@ describe("formatLinks", () => {
 
 describe("formatEmpty", () => {
   it("確認した件数と次回の配信を1行で書く", () => {
-    expect(formatEmpty({ ...input, stats: { collected: 72, merged: 0, excluded: 0 } })).toBe(
+    expect(formatEmpty({ ...input, stats: { collected: 72, merged: 0, excluded: 0, repeated: 0 } })).toBe(
       "**ovsl press 朝刊** · 72件を確認しましたが、載せる基準に届く記事はありませんでした。次回 12:00 昼刊",
     );
+  });
+});
+
+describe("続報の印", () => {
+  it("リンク一覧・代替テキスト・画像に「続報」を付ける", () => {
+    const followUp = { ...item(1, "music", 9), followUp: true };
+    const withFollowUp = { ...input, items: [followUp, item(2, "infra", 8)] };
+    expect(formatLinks(withFollowUp)).toMatch(/① \[見出し1\]\(<[^>]+>\) · 続報/);
+    expect(formatAltText(withFollowUp)).toContain("1. 見出し1（続報）。");
+    expect(texts(buildDigestImage(withFollowUp)).join("\n")).toContain("続報");
   });
 });
 
