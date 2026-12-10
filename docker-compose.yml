@@ -36,6 +36,15 @@ services:
     # 外部には公開しない。スマホからは `tailscale serve` 経由で開く
     ports:
       - "127.0.0.1:8080:8080"
+    # default は db とつながるため。shared は別の compose で動くコンテナ（Hermes Agent など）から
+    # http://miniflux:8080 で API を呼べるようにするため。db は shared に入れない
+    networks: [default, shared]
 
 volumes:
   db-data:
+
+networks:
+  # compose の外で `docker network create shared` で作っておく。
+  # compose が作ったネットワークではないので、どちらの compose を down しても消えず、片方だけで再起動できる
+  shared:
+    external: true
