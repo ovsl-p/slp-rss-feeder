@@ -48,7 +48,7 @@ describe("buildDigestImage", () => {
     expect(all).toContain("ovsl press");
     expect(all).toContain("朝刊");
     expect(all).toContain("3本");
-    expect(all).toContain("30件から選びました · 似た記事2件をまとめました · 4件を除外（タイトルの条件・煽り度）");
+    expect(all).toContain("30件から選びました · 似た記事2件をまとめました · 4件を除外（タイトルや URL の条件・煽り度）");
     expect(all).toContain("次回 12:00 昼刊");
     expect(all).toContain("電子音楽・機材 · ソース");
     expect(all).toContain("関連 +2件");
