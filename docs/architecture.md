@@ -47,7 +47,7 @@ Miniflux と PostgreSQL は `docker-compose.yml` で常駐させる。ネット�
 | `db.ts` | feeder データベースの読み書きをすべて受け持つ | `FeederDb` |
 | `miniflux.ts` | Miniflux の API から新着記事を取る。「良い」の記事にスターを付ける | `MinifluxClient.fetchEntries` `MinifluxClient.starEntry` |
 | `text.ts` | HTML の除去、文字数での切り詰め、見出しの類似度 | `stripHtml` `truncate` `similarity` |
-| `rules.ts` | タイトルの正規表現で煽り記事を除外する | `matchBlockedTitle` |
+| `rules.ts` | タイトルの正規表現で煽り記事を、URL の正規表現で SNS の投稿を除外する | `matchBlockedTitle` `matchBlockedUrl` |
 | `scoring.ts` | LLM への採点の指示文を作り、返事を検査する | `buildScoringMessages` `parseScore` |
 | `llm.ts` | OpenAI 互換の Chat Completions API を呼ぶ | `ChatClient.completeJson` |
 | `concurrency.ts` | 最大 N 件ずつ並列に処理する | `mapLimit` |
@@ -76,6 +76,10 @@ Miniflux と PostgreSQL は `docker-compose.yml` で常駐させる。ネット�
 - `fetchEntries` が、前回取り込んだ最後の記事 ID より後で、公開が `lookbackHours` 以内の記事を Miniflux から取る（1回に最大1000件）。フィードを追加した直後に Miniflux に入る過去の記事は取り込まない
 - `stripHtml` で本文の HTML タグを外し、`truncate` で1200字に切って `entries` に保存する
 - `matchBlockedTitle` がタイトルを `rules.blockTitlePatterns` の正規表現と照らし、当たったら `blocked_by` にそのパターンを記録する。除外した記事は LLM に送らない
+- タイトルに当たらなければ、`matchBlockedUrl` が元記事の URL を `rules.blockUrlPatterns` と照らす。既定では SNS の投稿（X・Bluesky・Threads・Mastodon・Misskey）の URL に当て、`blocked_by` に `url:` を付けたパターンを記録する
+  - 例: Hacker News に載った `https://twitter.com/GergelyOrosz/status/2131474363119800642`（IBM が HashiCorp のインシデントの発信を止めたという投稿）は、配信に載ったあと、真偽を確かめられないとして外すことにした
+  - 理由: 裏付けのない主張が多く、真偽を毎回確かめるのは負担になる。大事な話なら、あとでニュースサイトやブログが記事にし、既出の判定で続報として載る
+  - プロフィールのページ（`https://x.com/someone`）は外さず、投稿そのものの URL だけに当てる
 
 除外の例: 「本当に使い続けている無料Windowsソフト10選」は `\d+\s*選` に当たる。
 
@@ -207,7 +211,7 @@ Miniflux のデータベースとは別に、同じ PostgreSQL の `feeder` デ�
 
 | 表 | 1行の単位 | 主な列 |
 | --- | --- | --- |
-| `entries` | 記事 | `entry_id`（Miniflux の ID）、`feed_id`、`title`、`url`、`source`、`excerpt`、`blocked_by`、`relevance`、`quality`、`clickbait`、`topic`、`headline`、`summary`、`score_error`、`digest_id`、`starred_at`（Miniflux のスターを付けた時刻） |
+| `entries` | 記事 | `entry_id`（Miniflux の ID）、`feed_id`、`title`、`url`、`source`、`excerpt`、`blocked_by`（タイトルのルールならパターン、URL のルールなら `url:` を付けたパターン）、`relevance`、`quality`、`clickbait`、`topic`、`headline`、`summary`、`score_error`、`digest_id`、`starred_at`（Miniflux のスターを付けた時刻） |
 | `digests` | 配信1回 | `id`、`edition`、`sent_at`、`item_count`、`channel_id`、`message_id`、`dislike_message_id` |
 | `digest_items` | 配信に載った記事 | `digest_id`、`number`、`entry_id`、`feed_id`、`slot`（`main` か `wildcard`）、`liked`、`disliked` |
 

@@ -21,7 +21,7 @@ import { ChatClient } from "./llm.js";
 import { MinifluxClient, type StarResult } from "./miniflux.js";
 import { loadFonts, renderPng } from "./render.js";
 import { buildRepeatMessages, parseRepeatResult, type RepeatCheckInput } from "./repeat.js";
-import { compileRules, matchBlockedTitle } from "./rules.js";
+import { compileRules, matchBlockedTitle, matchBlockedUrl } from "./rules.js";
 import { buildScoringMessages, parseScore } from "./scoring.js";
 import { selectDigest } from "./select.js";
 import { stripHtml, truncate } from "./text.js";
@@ -29,7 +29,7 @@ import { stripHtml, truncate } from "./text.js";
 
 /**
  * 1回の起動で行う処理。
- * 1. Miniflux から前回以降の新着を取り、feeder DB に保存する（ルールに当たった記事は除外の印を付ける）
+ * 1. Miniflux から前回以降の新着を取り、feeder DB に保存する（タイトルや URL がルールに当たった記事は除外の印を付ける）
  * 2. まだ採点していない記事を LLM で採点する
  * 3. 過去の配信に付いた「良い／いまいち」のリアクションを読み、フィードごとの重みを計算する。
  *    「良い」が付いた記事には Miniflux のスターを付け、あとで見返せるようにする
@@ -55,6 +55,7 @@ async function run(options: { dryRun: boolean; imageOut?: string }): Promise<voi
     // フィードを追加した直後に入る過去の記事は配信の対象外なので、取り込まない
     const fetched = await miniflux.fetchEntries({ publishedAfter: lookbackStart, afterEntryId: latest ?? undefined });
     const rules = compileRules(config.rules.blockTitlePatterns);
+    const urlRules = compileRules(config.rules.blockUrlPatterns);
     await db.insertEntries(
       fetched.map((e) => ({
         entryId: e.id,
@@ -64,7 +65,7 @@ async function run(options: { dryRun: boolean; imageOut?: string }): Promise<voi
         source: e.feedTitle,
         publishedAt: e.publishedAt,
         excerpt: truncate(stripHtml(e.content), 1200),
-        blockedBy: matchBlockedTitle(e.title, rules),
+        blockedBy: matchBlockedTitle(e.title, rules) ?? matchBlockedUrl(e.url, urlRules),
       })),
     );
     log(`新着 ${fetched.length}件を取得`);

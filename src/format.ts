@@ -147,13 +147,13 @@ export const DISLIKE_PROMPT = "-# いまいちだった記事は、このメッ�
 
 /**
  * 記事をどう選んだかの1行。0件の項目は省く。
- * 例: 「72件から選びました · 似た記事2件をまとめました · 10件を除外（タイトルの条件・煽り度）」
+ * 例: 「72件から選びました · 似た記事2件をまとめました · 10件を除外（タイトルや URL の条件・煽り度）」
  */
 export function countsLabel(stats: DigestStats): string {
   return [
     `${stats.collected}件から選びました`,
     ...(stats.merged > 0 ? [`似た記事${stats.merged}件をまとめました`] : []),
-    ...(stats.excluded > 0 ? [`${stats.excluded}件を除外（タイトルの条件・煽り度）`] : []),
+    ...(stats.excluded > 0 ? [`${stats.excluded}件を除外（タイトルや URL の条件・煽り度）`] : []),
     ...(stats.repeated > 0 ? [`既出の話題${stats.repeated}件を除外`] : []),
   ].join(" · ");
 }

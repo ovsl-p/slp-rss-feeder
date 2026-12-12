@@ -63,7 +63,7 @@ describe("formatDigest", () => {
       items: [item(1, "frontend", 9), item(2, "frontend", 7), item(3, "infra", 6, { relatedEntryIds: [9, 10] })],
     });
     expect(text).toContain("## ovsl press 朝刊");
-    expect(text).toContain("42件から選びました · 似た記事6件をまとめました · 5件を除外（タイトルの条件・煽り度）");
+    expect(text).toContain("42件から選びました · 似た記事6件をまとめました · 5件を除外（タイトルや URL の条件・煽り度）");
     expect(text).toContain("画像を作れなかったため");
     const order = ["**トップ**", "① [見出し1]", "**インフラ・クラウド**", "② [見出し3]", "**フロントエンド**", "③ [見出し2]"];
     const positions = order.map((s) => text.indexOf(s));

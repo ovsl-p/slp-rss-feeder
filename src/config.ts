@@ -1,6 +1,6 @@
 import { readFile } from "node:fs/promises";
 import { z } from "zod";
-import { DEFAULT_BLOCK_TITLE_PATTERNS } from "./rules.js";
+import { DEFAULT_BLOCK_TITLE_PATTERNS, DEFAULT_BLOCK_URL_PATTERNS } from "./rules.js";
 
 /** 空文字の環境変数（`KEY=` と書いただけのもの）は未設定として扱う。 */
 function emptyAsUndefined<T extends z.ZodType>(schema: T) {
@@ -99,6 +99,8 @@ export const FeederConfigSchema = z.object({
     .object({
       /** タイトルがこの正規表現に当たる記事は、採点せずに除外する */
       blockTitlePatterns: z.array(z.string()).default(DEFAULT_BLOCK_TITLE_PATTERNS),
+      /** 元記事の URL がこの正規表現に当たる記事は、採点せずに除外する（既定は SNS の投稿） */
+      blockUrlPatterns: z.array(z.string()).default(DEFAULT_BLOCK_URL_PATTERNS),
     })
     .prefault({}),
 });
