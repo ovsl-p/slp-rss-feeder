@@ -36,6 +36,8 @@ export interface DigestItem {
   relatedEntryIds: number[];
   /** 直近に配信した出来事の続報か */
   followUp?: boolean;
+  /** 元記事の URL */
+  url: string;
 }
 
 /** 直近に配信した記事。既出の話題を見つけるのに使う */
@@ -164,6 +166,7 @@ export function selectDigest(candidates: Candidate[], options: SelectOptions): S
         quality: c.quality,
         slot: "main",
         relatedEntryIds: [],
+        url: c.url,
       },
       title: c.title,
       urls: new Set([url]),

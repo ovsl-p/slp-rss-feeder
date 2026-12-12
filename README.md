@@ -29,7 +29,7 @@ Miniflux は `127.0.0.1:8080` でだけ待ち受けます。スマホから開�
 sudo tailscale serve --bg 8080
 ```
 
-`.env` の `MINIFLUX_BASE_URL` は Tailscale で開くときの URL にしてください。配信する記事リンクもこの URL から作ります。
+`.env` の `MINIFLUX_BASE_URL` は Tailscale で開くときの URL にしてください。`digest.links` を `miniflux` にしたときは、記事リンクもこの URL から作ります。
 
 別の compose で動くコンテナ（Hermes Agent など）から Miniflux の API を使うときは、そのコンテナも `shared` ネットワークに入れ、`http://miniflux:8080` を呼びます。PostgreSQL は `shared` に入れていないので、そちらからは届きません。
 
@@ -82,6 +82,7 @@ journalctl -u slp-rss-feeder.service -e      # ログを見る
 | `digest.maxClickbait` | これを超える煽り度の記事は除外（0〜10、既定 4） |
 | `digest.lookbackHours` | これより古い記事は載せない（既定 24時間） |
 | `digest.duplicateThreshold` | 見出しの類似度がこれ以上なら同じ話題としてまとめる（0〜1、既定 0.5） |
+| `digest.links` | 番号付きリンクの行き先。`original` は元記事（追跡用のパラメータ utm_* などは外す）、`miniflux` は Miniflux の記事ページ（既定 `original`） |
 | `digest.minPerTopic` | 話題ごとに最低限載せる本数。しきい値以上の記事がある話題からは、関心度が低めでも先に選ぶ（「other」は対象外、省略すると0） |
 | `digest.maxPerTopic` | 1つの話題から載せる本数の上限。空いた枠はほかの話題で埋め、足りなければ上限を超えて埋める（省略すると上限なし） |
 | `feedback.enabled` | 「良い／いまいち」のリアクションを受け付けるか（Bot で送るときだけ有効、既定 true） |

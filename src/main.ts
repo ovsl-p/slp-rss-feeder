@@ -137,6 +137,7 @@ async function run(options: { dryRun: boolean; imageOut?: string }): Promise<voi
       stats: selection.stats,
       topics: config.topics,
       minifluxBaseUrl: env.MINIFLUX_BASE_URL,
+      links: config.digest.links,
       feedback: feedbackOn,
       favoriteSources: favoriteSources(feedbackStats).map(sourceName),
     };

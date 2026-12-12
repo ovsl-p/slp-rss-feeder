@@ -17,6 +17,24 @@ function isTrackingParam(name: string): boolean {
 }
 
 /**
+ * リンクに使うため、追跡用のパラメータ（utm_* など）だけを外す。ほかは元の URL のまま変えない。
+ * http(s) の URL として読めなければ null を返す。
+ */
+export function stripTracking(raw: string): string | null {
+  let url: URL;
+  try {
+    url = new URL(raw.trim());
+  } catch {
+    return null;
+  }
+  if (url.protocol !== "http:" && url.protocol !== "https:") return null;
+  for (const name of [...url.searchParams.keys()]) {
+    if (isTrackingParam(name)) url.searchParams.delete(name);
+  }
+  return url.toString();
+}
+
+/**
  * 同じ記事を指す URL を同じ文字列にする。重複の判定にだけ使い、リンクには使わない。
  * - http と https、先頭の www.、ホスト名の大文字小文字を区別しない
  * - フラグメントと追跡用のパラメータ（utm_* など）を外し、残りのパラメータは名前順に並べる

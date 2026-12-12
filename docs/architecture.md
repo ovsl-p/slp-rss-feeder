@@ -54,9 +54,9 @@ Miniflux と PostgreSQL は `docker-compose.yml` で常駐させる。ネット�
 | `feedback.ts` | リアクションの集計とフィードごとの重み | `reactedNumbers` `feedWeights` `favoriteSources` |
 | `select.ts` | 載せる記事を選ぶ。除外、まとめ、既出の話題、ひとこと枠 | `selectDigest` |
 | `repeat.ts` | 既出の判定。LLM への指示文を作り、返事を判定にする | `buildRepeatMessages` `parseRepeatResult` |
-| `url.ts` | 同じ記事を指す URL を同じ文字列にそろえる | `normalizeUrl` |
+| `url.ts` | 同じ記事を指す URL を同じ文字列にそろえる。リンク用に追跡用のパラメータを外す | `normalizeUrl` `stripTracking` |
 | `edition.ts` | 起動時刻から朝刊・昼刊・夕刊を決める | `editionFor` `nextDeliveryLabel` |
-| `format.ts` | Discord に送る文章（リンク一覧、0件の1行、代替テキストなど） | `orderItems` `formatLinks` `formatDigest` `formatEmpty` `formatAltText` |
+| `format.ts` | Discord に送る文章（リンク一覧、0件の1行、代替テキストなど）とリンク先 | `orderItems` `linkUrl` `formatLinks` `formatDigest` `formatEmpty` `formatAltText` |
 | `digest-image.ts` | 新聞風の画像の設計図（要素の木）を組み立てる | `buildDigestImage` `splitColumns` |
 | `render.ts` | 設計図を PNG にする | `loadFonts` `renderPng` |
 | `discord.ts` | Discord への送信、リアクションの付与と読み取り | `postToDiscord` `addReactions` `fetchReactions` `fetchBotUserId` |
@@ -191,6 +191,7 @@ https://www.example.com/post/?utm_source=x&b=2&a=1#top
 | 関数 | 送る場面 |
 | --- | --- |
 | `formatLinks` | 画像と一緒に送る番号付きリンクの一覧。2000字を超えるときは下の記事から外す |
+| `linkUrl` | 記事のリンク先。既定（`digest.links: original`）は元記事で、`stripTracking` で utm_* などの追跡用パラメータだけを外す。`miniflux` のときと、元記事の URL が http(s) として読めないときは Miniflux の記事ページ（`entryUrl`）。例: `https://example.com/a?utm_source=rss&page=2` → `https://example.com/a?page=2` |
 | `formatDigest` | 画像を作れなかったとき。要約入りのテキストで、その旨を書く |
 | `formatEmpty` | 載せる記事がなかったとき。確認した件数と次回の配信を1行で |
 | `formatAltText` | 画像の代替テキスト（1024字まで） |
