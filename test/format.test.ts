@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { Topic } from "../src/config.js";
 import { editionFor } from "../src/edition.js";
-import { circled, DISCORD_MAX_LENGTH, entryUrl, formatDigest, formatLinks, orderItems } from "../src/format.js";
+import { circled, DISCORD_MAX_LENGTH, entryUrl, formatDigest, formatLinks, linkUrl, orderItems } from "../src/format.js";
 import type { DigestItem } from "../src/select.js";
 
 const topics: Topic[] = [
@@ -21,6 +21,7 @@ function item(entryId: number, topic: string, relevance: number, overrides: Part
     quality: null,
     slot: "main",
     relatedEntryIds: [],
+    url: `https://blog.example.com/posts/${entryId}?utm_source=rss&id=${entryId}`,
     ...overrides,
   };
 }
@@ -69,7 +70,7 @@ describe("formatDigest", () => {
     const positions = order.map((s) => text.indexOf(s));
     expect(positions.every((p) => p >= 0)).toBe(true);
     expect([...positions].sort((a, b) => a - b)).toEqual(positions);
-    expect(text).toContain("(<https://miniflux.example.ts.net/feed/3/entry/1>)");
+    expect(text).toContain("(<https://blog.example.com/posts/1?id=1>)");
     expect(text).toContain("関連 +2件");
   });
 
@@ -107,5 +108,30 @@ describe("ひとこと枠とフィードバックの案内", () => {
     expect(links).toContain("③ [見出し2]");
     expect(links).toContain("· ひとこと枠");
     expect(links).toContain("番号のリアクション");
+  });
+});
+
+describe("linkUrl", () => {
+  const input = { minifluxBaseUrl: "https://m.example/" };
+
+  it("既定では元記事を指し、追跡用のパラメータだけを外す", () => {
+    expect(linkUrl(input, item(5, "infra", 8, { url: "https://example.com/a?utm_source=rss&utm_medium=feed&page=2#top" }))).toBe(
+      "https://example.com/a?page=2#top",
+    );
+  });
+
+  it("miniflux を指定すると Miniflux の記事ページを指す", () => {
+    expect(linkUrl({ ...input, links: "miniflux" }, item(5, "infra", 8))).toBe("https://m.example/feed/3/entry/5");
+  });
+
+  it("元記事の URL が http(s) でなければ Miniflux の記事ページにする", () => {
+    expect(linkUrl(input, item(6, "infra", 8, { url: "javascript:alert(1)" }))).toBe("https://m.example/feed/3/entry/6");
+    expect(linkUrl(input, item(7, "infra", 8, { url: "記事" }))).toBe("https://m.example/feed/3/entry/7");
+  });
+
+  it("リンク一覧の案内文を行き先に合わせる", () => {
+    const items = [item(1, "infra", 8)];
+    expect(formatLinks({ ...base, items })).toContain("リンクを押すと元記事が開きます");
+    expect(formatLinks({ ...base, items, links: "miniflux" })).toContain("リンクを押すと Miniflux の記事ページが開きます");
   });
 });

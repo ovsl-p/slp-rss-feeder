@@ -1,6 +1,7 @@
 import type { Topic } from "./config.js";
 import { type Edition, nextDeliveryLabel } from "./edition.js";
 import type { DigestItem, DigestStats } from "./select.js";
+import { stripTracking } from "./url.js";
 
 /** Discord のメッセージ本文の上限 */
 export const DISCORD_MAX_LENGTH = 2000;
@@ -12,6 +13,8 @@ export interface FormatInput {
   stats: DigestStats;
   topics: Topic[];
   minifluxBaseUrl: string;
+  /** リンクの行き先。省略時は元記事 */
+  links?: "original" | "miniflux";
   /** 「良い／いまいち」のリアクションを受け付けるか（案内を載せる） */
   feedback?: boolean;
   /** 「良い」が多いソース名（画像の案内欄に載せる） */
@@ -32,6 +35,16 @@ export function sectionLabel(item: DigestItem, topics: readonly Topic[]): string
 /** Miniflux の記事ページの URL。既読になっても開けるよう、フィード経由のパスにする。 */
 export function entryUrl(baseUrl: string, feedId: number, entryId: number): string {
   return `${baseUrl.replace(/\/+$/, "")}/feed/${feedId}/entry/${entryId}`;
+}
+
+/**
+ * 記事のリンク先。既定は元記事（追跡用のパラメータは外す）。
+ * Miniflux を指定したときと、元記事の URL が http(s) として読めないときは Miniflux の記事ページにする。
+ */
+export function linkUrl(input: Pick<FormatInput, "minifluxBaseUrl" | "links">, item: DigestItem): string {
+  const original = input.links === "miniflux" ? null : stripTracking(item.url);
+  // <...> の中に入れるので、角かっこと空白はエスケープする
+  return original?.replace(/[<> ]/g, encodeURIComponent) ?? entryUrl(input.minifluxBaseUrl, item.feedId, item.entryId);
 }
 
 /** ①〜⑳。21以上は (21) の形にする。 */
@@ -99,7 +112,7 @@ function render(input: FormatInput, items: DigestItem[], summaries: number): str
       currentSection = section;
     }
     const related = item.relatedEntryIds.length > 0 ? ` · 関連 +${item.relatedEntryIds.length}件` : "";
-    const url = entryUrl(input.minifluxBaseUrl, item.feedId, item.entryId);
+    const url = linkUrl(input, item);
     lines.push(`${circled(index + 1)} [${escapeMarkdown(item.headline)}](<${url}>)`);
     const meta = `-# ${item.followUp ? `${FOLLOW_UP_LABEL} · ` : ""}${escapeMarkdown(item.source)}${related}`;
     if (index < summaries && item.summary) {
@@ -121,10 +134,10 @@ export function formatLinks(input: FormatInput): string {
   const head = `**${escapeMarkdown(input.title)} ${input.edition.name} · ${ordered.length}本**`;
   const foot = input.feedback
     ? "-# 番号は画像と同じです。良かった記事はこのメッセージに、いまいちだった記事は次のメッセージに、同じ番号のリアクションを付けてください"
-    : "-# 番号は画像と同じです。リンクを押すと Miniflux の記事ページが開きます";
+    : `-# 番号は画像と同じです。リンクを押すと${input.links === "miniflux" ? " Miniflux の記事ページ" : "元記事"}が開きます`;
   const links = ordered.map(
     (item, index) =>
-      `${circled(index + 1)} [${escapeMarkdown(item.headline)}](<${entryUrl(input.minifluxBaseUrl, item.feedId, item.entryId)}>)` +
+      `${circled(index + 1)} [${escapeMarkdown(item.headline)}](<${linkUrl(input, item)}>)` +
       (item.followUp ? ` · ${FOLLOW_UP_LABEL}` : "") +
       (item.slot === "wildcard" ? ` · ${WILDCARD_LABEL}` : ""),
   );

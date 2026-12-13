@@ -21,6 +21,7 @@ function item(entryId: number, topic: string, relevance: number, related = 0): D
     quality: null,
     slot: "main",
     relatedEntryIds: Array.from({ length: related }, (_, i) => 100 + i),
+    url: `https://example.com/${entryId}`,
   };
 }
 
@@ -92,7 +93,7 @@ describe("buildDigestImage", () => {
 
 describe("formatLinks", () => {
   it("2000字を超えるときは下の記事から外す", () => {
-    const many = Array.from({ length: 20 }, (_, i) => ({ ...item(i + 1, "infra", 9), headline: "長".repeat(60) }));
+    const many = Array.from({ length: 20 }, (_, i) => ({ ...item(i + 1, "infra", 9), headline: "長".repeat(60), url: `https://example.com/articles/${"a".repeat(40)}/${i}` }));
     const text = formatLinks({ ...input, items: many });
     expect(text.length).toBeLessThanOrEqual(2000);
     expect(text).toContain("① ");

@@ -54,6 +54,8 @@ export const FeederConfigSchema = z.object({
       maxPerTopic: z.number().int().min(1).max(20).optional(),
       /** 話題ごとに最低限載せる本数。しきい値以上の記事がある話題だけが対象。省略すると0 */
       minPerTopic: z.number().int().min(0).max(5).optional(),
+      /** 番号付きリンクの行き先。original は元記事、miniflux は Miniflux の記事ページ */
+      links: z.enum(["original", "miniflux"]).default("original"),
     })
     .refine((d) => d.minPerTopic === undefined || d.maxPerTopic === undefined || d.minPerTopic <= d.maxPerTopic, {
       message: "digest.minPerTopic は digest.maxPerTopic 以下にしてください",
