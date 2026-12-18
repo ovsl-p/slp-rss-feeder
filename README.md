@@ -31,6 +31,14 @@ sudo tailscale serve --bg 8080
 
 `.env` の `MINIFLUX_BASE_URL` は Tailscale で開くときの URL にしてください。`digest.links` を `miniflux` にしたときは、記事リンクもこの URL から作ります。
 
+「良い」を付けた記事の一覧（お気に入りページ）は、配信のたびに `public/favorites/index.html` に書き出します。Tailscale Serve でこのフォルダを配信すると、スマホから開けます（`--https` は Miniflux と同じポートにそろえる。下の例は Miniflux を 8443 番で出している場合）。
+
+```sh
+sudo tailscale serve --bg --https=8443 --set-path=/favorites /home/feeder/slp-rss-feeder/public/favorites
+```
+
+開くのは `https://<マシン名>.<tailnet>.ts.net:8443/favorites/` です。見出し・要約・ソースでの検索、話題での絞り込み、月ごとの切り替えができます。
+
 別の compose で動くコンテナ（Hermes Agent など）から Miniflux の API を使うときは、そのコンテナも `shared` ネットワークに入れ、`http://miniflux:8080` を呼びます。PostgreSQL は `shared` に入れていないので、そちらからは届きません。
 
 ### 2. バッチジョブを設定する
@@ -90,6 +98,8 @@ journalctl -u slp-rss-feeder.service -e      # ログを見る
 | `feedback.windowDays` | この日数以内のフィードバックから、フィードの重みを計算する（既定 30日） |
 | `feedback.weightPerVote` | 「良い」1つで関心度に足す重み。「いまいち」は同じだけ引く（既定 0.5） |
 | `feedback.maxWeight` | フィードの重みの絶対値の上限（既定 2） |
+| `favorites.enabled` | 「良い」が付いた記事の一覧ページを書き出すか（Bot で送るときだけ、既定 true） |
+| `favorites.outputPath` | 一覧ページの書き出し先（既定 `public/favorites/index.html`）。dry-run では書かず、`--favorites-out <パス>` を付けたときだけそこに書く |
 | `feedback.starLiked` | 「良い」が付いた記事に Miniflux のスターを付けるか（既定 true）。付けたあとで「良い」を外しても、スターは外さない |
 | `wildcard.enabled` | ひとこと枠を入れるか（既定 true） |
 | `wildcard.minQuality` | ひとこと枠の候補にする記事の質の下限（0〜10、既定 7） |
@@ -106,7 +116,7 @@ journalctl -u slp-rss-feeder.service -e      # ログを見る
 
 1. Miniflux の API から前回以降の新着を取り、`feeder` データベースに保存する。タイトルがルールに当たった記事と、元記事が SNS の投稿（URL で判断）の記事は除外の印を付ける
 2. まだ採点していない記事を LLM で採点する（関心度・記事の質・煽り度・話題・中立な見出し・要約）
-3. 直近の配信に付いた「良い／いまいち」のリアクションを読み、フィードごとの重みを計算する（Bot で送るときだけ）。「良い」が付いた記事には Miniflux のスターを付けるので、Miniflux の「スター付き」で見返せる
+3. 直近の配信に付いた「良い／いまいち」のリアクションを読み、フィードごとの重みを計算する（Bot で送るときだけ）。「良い」が付いた記事には Miniflux のスターを付け、お気に入りページ（`public/favorites/index.html`）を書き直す
 4. 煽り度の高い記事を除き、関心度にフィードの重みを足した値の高い順に選ぶ。関心度がしきい値に届かない記事からも、質の高い1本を「ひとこと枠」として最後に加える。URL が同じ記事（追跡用パラメータなどを除いて比べる）と、見出しの似た記事は1件にまとめる。直近3日に配信した出来事と同じ記事は LLM で見分けて外し、新しい事実が中心の続報は「続報」として残す
 5. 新聞風の画像（横1080px）と番号付きリンクを Discord に送り、今回検討した記事に配信済みの印を付ける。選ばれなかった記事も次回には持ち越さない。採点に失敗した記事だけ次回に再採点する。画像を作れないとき（フォントがないなど）は、要約入りのテキストだけを送る。載せる記事が1本もないときは、確認した件数と次回の配信時刻を1行だけ送る
 

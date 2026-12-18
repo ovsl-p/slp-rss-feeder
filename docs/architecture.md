@@ -29,12 +29,20 @@ Miniflux と PostgreSQL は `docker-compose.yml` で常駐させる。ネット�
 - `shared` を消してしまうと（`docker network rm` や、使うコンテナが止まっているときの `docker network prune`）、両方とも起動できなくなる。`docker network create shared` で作り直せば戻る
 - バッチジョブはコンテナではなく VPS 上で動くので、`127.0.0.1:8080`（Miniflux）と `127.0.0.1:5432`（PostgreSQL）に接続する
 
+スマホからは Tailscale Serve 経由で開く（Tailscale の中からだけ届く）。いまの割り当ては次のとおり。
+
+| URL | 転送先 |
+| --- | --- |
+| `https://slp-vps.tailb54a86.ts.net` | Hermes Agent の Webapp（`127.0.0.1:9120`、Hermes mobile 用） |
+| `https://slp-vps.tailb54a86.ts.net:8443` | Miniflux（`127.0.0.1:8080`） |
+| `https://slp-vps.tailb54a86.ts.net:8443/favorites/` | お気に入りページ（`public/favorites/` のファイルをそのまま配信） |
+
 ファイルは2種類に分けている。
 
 | 種類 | ファイル | テスト |
 | --- | --- | --- |
 | 外部とやりとりする | `miniflux.ts` `llm.ts` `discord.ts` `db.ts` `render.ts` | `miniflux.ts` のスターだけ fetch を差し替えて確かめる。ほかは dry-run で確かめる |
-| 入力から出力を計算するだけ | `config.ts` `rules.ts` `scoring.ts` `feedback.ts` `select.ts` `url.ts` `text.ts` `edition.ts` `format.ts` `digest-image.ts` `concurrency.ts` | `test/*.test.ts` |
+| 入力から出力を計算するだけ | `config.ts` `rules.ts` `scoring.ts` `feedback.ts` `select.ts` `url.ts` `text.ts` `edition.ts` `format.ts` `digest-image.ts` `favorites.ts` `concurrency.ts` | `test/*.test.ts` |
 
 外部 API を呼ばない部分は、ネットワークなしで結果を確かめられる。
 
@@ -42,7 +50,7 @@ Miniflux と PostgreSQL は `docker-compose.yml` で常駐させる。ネット�
 
 | ファイル | 役割 | 主な関数・クラス |
 | --- | --- | --- |
-| `main.ts` | 1回の起動で行う処理の順番。`--dry-run` と `--image-out` の扱い | `run` `collectFeedback` `starLikedEntries` |
+| `main.ts` | 1回の起動で行う処理の順番。`--dry-run`、`--image-out`、`--favorites-out` の扱い | `run` `collectFeedback` `starLikedEntries` |
 | `config.ts` | `.env` と `config.json` を読み、形を検査する | `loadEnv` `loadFeederConfig` `discordTargetFrom` |
 | `db.ts` | feeder データベースの読み書きをすべて受け持つ | `FeederDb` |
 | `miniflux.ts` | Miniflux の API から新着記事を取る。「良い」の記事にスターを付ける | `MinifluxClient.fetchEntries` `MinifluxClient.starEntry` |
@@ -56,6 +64,7 @@ Miniflux と PostgreSQL は `docker-compose.yml` で常駐させる。ネット�
 | `repeat.ts` | 既出の判定。LLM への指示文を作り、返事を判定にする | `buildRepeatMessages` `parseRepeatResult` |
 | `url.ts` | 同じ記事を指す URL を同じ文字列にそろえる。リンク用に追跡用のパラメータを外す | `normalizeUrl` `stripTracking` |
 | `edition.ts` | 起動時刻から朝刊・昼刊・夕刊を決める | `editionFor` `nextDeliveryLabel` |
+| `favorites.ts` | 「良い」が付いた記事の一覧ページ（HTML）を、`templates/favorites.html` に記事のデータを埋めて作る | `renderFavoritesPage` |
 | `format.ts` | Discord に送る文章（リンク一覧、0件の1行、代替テキストなど）とリンク先 | `orderItems` `linkUrl` `formatLinks` `formatDigest` `formatEmpty` `formatAltText` |
 | `digest-image.ts` | 新聞風の画像の設計図（要素の木）を組み立てる | `buildDigestImage` `splitColumns` |
 | `render.ts` | 設計図を PNG にする | `loadFonts` `renderPng` |
@@ -126,6 +135,12 @@ Bot で送っているときだけ行う。
   - 付け終えたら `starred_at` に時刻を入れ、二度と触らない。Miniflux の画面でスターを外しても付け直さず、「良い」を外してもスターは外さない
   - Miniflux から消えていた記事（404）も、付け終えた扱いにする
   - dry-run では付けず、対象の件数だけログに出す。`feedback.starLiked` を false にすると付けない
+- 続けて、「良い」が付いた記事を `db.likedEntries` で読み、`renderFavoritesPage` でお気に入りページを作って `favorites.outputPath`（既定 `public/favorites/index.html`）に書く
+  - ページは1枚の HTML で、記事のデータを JSON で埋め込んでいる。検索（見出し・要約・ソース）、話題の絞り込み、ソース名を押しての絞り込み、月ごとの切り替え（`#m-2026-12` のような URL）は、ページの JavaScript が行う
+  - 見出しは LLM が作った中立な見出しで、押すと元記事が開く。同じ記事が何度か載っていたら、最初の配信の日付と番号を出す
+  - 書きかけのファイルを配信しないよう、別名で書いてから置き換える
+  - dry-run では書かない。`--favorites-out <パス>` を付けたときだけ、dry-run でもそこに書く（見た目の確認用）
+  - 見た目は `templates/favorites.html` で変える。ダイジェスト画像と同じ配色（青緑のアクセント）とフォントで、ダークモードにも対応する
 
 ### 4. 選定（select.ts、repeat.ts、url.ts、text.ts）
 

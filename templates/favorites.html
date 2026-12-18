@@ -1,0 +1,246 @@
+<!DOCTYPE html>
+<!-- お気に入りページのひな形。src/favorites.ts がタイトルと記事のデータを埋めて書き出す -->
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>__TITLE__ のお気に入り</title>
+<meta name="robots" content="noindex">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;700;900&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;
+  --bg:light-dark(#F6F7F8,#121416);--tint:light-dark(#E6E9ED,#1E2226);--ink:light-dark(#16181B,#EEF0F2);
+  --body:light-dark(#2A2D31,#D3D7DB);--meta:light-dark(#54595F,#9AA1A8);--rule:light-dark(#C9CED4,#33393F);
+  --accent:light-dark(#0F6E78,#5CC2CC);--mark:light-dark(#CDEBEE,#1D4A4F)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 "Noto Sans JP","Hiragino Sans","Yu Gothic UI",system-ui,sans-serif;overflow-x:clip}
+a{color:inherit}
+.wrap{max-width:760px;margin:0 auto;padding:0 16px}
+header{padding:28px 0 12px;border-bottom:3px solid var(--ink)}
+.brand{display:flex;align-items:baseline;justify-content:space-between;gap:12px;flex-wrap:wrap}
+h1{margin:0;font-size:clamp(32px,7vw,46px);font-weight:900;line-height:1.05;letter-spacing:-.01em}
+h1 span{display:inline-block;margin-left:.35em;padding:.08em .32em;background:var(--accent);color:var(--bg);font-size:.5em;vertical-align:.35em;letter-spacing:0}
+.total{color:var(--meta);font-size:14px}
+.total b{color:var(--ink);font-size:20px}
+.bar{position:sticky;top:0;z-index:2;background:var(--bg);padding:12px 0 10px;border-bottom:1px solid var(--rule)}
+.search{position:relative}
+.search input{width:100%;height:48px;padding:0 44px 0 14px;border:1.5px solid var(--rule);border-radius:10px;background:light-dark(#fff,#1A1D20);color:var(--ink);font:inherit;font-size:16px}
+.search input:focus{outline:none;border-color:var(--accent);box-shadow:0 0 0 3px color-mix(in srgb,var(--accent) 22%,transparent)}
+.search button{position:absolute;right:4px;top:4px;width:40px;height:40px;border:0;border-radius:8px;background:none;color:var(--meta);font-size:20px;cursor:pointer}
+.search button[hidden]{display:none}
+.search input::-webkit-search-cancel-button{display:none}
+.chips{display:flex;gap:8px;overflow-x:auto;padding:10px 0 2px;scrollbar-width:none}
+.chips::-webkit-scrollbar{display:none}
+.chip{flex:none;height:36px;padding:0 14px;border:1.5px solid var(--rule);border-radius:18px;background:none;color:var(--body);font:inherit;font-size:14px;cursor:pointer;white-space:nowrap}
+.chip small{color:var(--meta);margin-left:4px}
+.chip[aria-pressed=true]{background:var(--ink);border-color:var(--ink);color:var(--bg)}
+.chip[aria-pressed=true] small{color:inherit;opacity:.7}
+.chip:focus-visible,.src:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
+.status{display:flex;justify-content:space-between;align-items:center;gap:8px;color:var(--meta);font-size:13px;padding-top:6px;min-height:28px}
+.status button{border:0;background:none;color:var(--accent);font:inherit;font-size:13px;cursor:pointer;padding:6px 0}
+h2{margin:22px 0 0;padding-bottom:6px;font-size:14px;font-weight:700;color:var(--meta);border-bottom:1px solid var(--rule)}
+article{padding:16px 0;border-bottom:1px solid var(--rule)}
+article h3{margin:0;font-size:18px;line-height:1.45;font-weight:700}
+article h3 a{text-decoration:none}
+article h3 a:hover{text-decoration:underline;text-decoration-color:var(--accent);text-underline-offset:3px}
+article p{margin:6px 0 0;color:var(--body);font-size:15px;line-height:1.7}
+.meta{display:flex;flex-wrap:wrap;align-items:center;gap:2px 0;margin-top:8px;font-size:13px;color:var(--meta)}
+.meta>*+*::before{content:"·";margin:0 7px;color:var(--rule)}
+.topic{color:var(--accent);font-weight:700}
+.src{border:0;background:none;padding:0;color:inherit;font:inherit;cursor:pointer;text-decoration:underline dotted var(--rule);text-underline-offset:3px}
+mark{background:var(--mark);color:inherit;border-radius:2px;padding:0 1px}
+.empty{padding:48px 0;text-align:center;color:var(--meta)}
+.empty button{margin-top:12px;height:44px;padding:0 18px;border:1.5px solid var(--accent);border-radius:22px;background:none;color:var(--accent);font:inherit;cursor:pointer}
+.months{display:flex;gap:8px;overflow-x:auto;padding:18px 0 4px;scrollbar-width:none}
+.months::-webkit-scrollbar{display:none}
+.months[hidden]{display:none}
+.month{flex:none;height:36px;padding:0 12px;border:0;border-bottom:2px solid transparent;background:none;color:var(--meta);font:inherit;font-size:14px;cursor:pointer;white-space:nowrap}
+.month small{margin-left:4px}
+.month[aria-current=true]{color:var(--ink);font-weight:700;border-bottom-color:var(--accent)}
+.month:disabled{opacity:.4;cursor:default}
+.month:focus-visible,.pager button:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
+.mtitle{display:flex;align-items:baseline;justify-content:space-between;gap:8px;margin:14px 0 0;padding-bottom:8px;border-bottom:2px solid var(--ink)}
+.mtitle b{font-size:24px;font-weight:900;line-height:1.2}
+.mtitle span{color:var(--meta);font-size:14px}
+.pager{display:flex;justify-content:space-between;gap:12px;padding:20px 0 0}
+.pager button{min-height:44px;padding:0 16px;border:1.5px solid var(--rule);border-radius:22px;background:none;color:var(--body);font:inherit;font-size:14px;cursor:pointer}
+.pager button:disabled{visibility:hidden}
+@media (min-width:700px){.chips{flex-wrap:wrap;overflow:visible}}
+footer{padding:28px 0 40px;color:var(--meta);font-size:13px}
+@media (prefers-reduced-motion:no-preference){.chip,.search input{transition:background-color .15s,border-color .15s,box-shadow .15s}}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div class="brand">
+      <h1>__TITLE__<span>お気に入り</span></h1>
+      <div class="total"><b id="total"></b> 本</div>
+    </div>
+  </header>
+  <div class="bar">
+    <div class="search">
+      <input id="q" type="search" placeholder="見出し・要約・ソースで探す" aria-label="お気に入りを検索" autocomplete="off">
+      <button id="clear" type="button" aria-label="検索語を消す" hidden>×</button>
+    </div>
+    <div class="chips" id="chips" role="group" aria-label="話題で絞る"></div>
+    <div class="status"><span id="count"></span><button id="reset" type="button" hidden>絞り込みを解除</button></div>
+  </div>
+  <nav class="months" id="months" aria-label="月を選ぶ"></nav>
+  <div class="mtitle"><b id="mname"></b><span id="mcount"></span></div>
+  <main id="list"></main>
+  <div class="pager"><button type="button" id="newer"></button><button type="button" id="older"></button></div>
+  <footer id="foot"></footer>
+</div>
+<script id="data" type="application/json">__DATA__</script>
+<script>
+{
+  const D = JSON.parse(document.getElementById("data").textContent);
+  const items = D.items;
+  const $ = (id) => document.getElementById(id);
+  const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+  const norm = (s) => String(s).normalize("NFKC").toLowerCase();
+  const WEEK = ["日", "月", "火", "水", "木", "金", "土"];
+  const state = { q: "", topic: "", source: "", month: "" };
+  const monthKey = (iso) => { const d = new Date(iso); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`; };
+  const monthLabel = (key) => `${Number(key.slice(0, 4))}年${Number(key.slice(5))}月`;
+  const shortMonth = (key) => `${Number(key.slice(5))}月`;
+
+  for (const it of items) {
+    it.hay = norm([it.headline, it.summary, it.source, it.topicLabel].join(" "));
+    it.month = monthKey(it.sentAt);
+  }
+  const MONTHS = [...new Set(items.map((it) => it.month))]; // 新しい順
+
+  function dayLabel(iso) {
+    const d = new Date(iso);
+    return `${d.getMonth() + 1}月${d.getDate()}日（${WEEK[d.getDay()]}）`;
+  }
+
+  function highlight(text, words) {
+    let html = esc(text);
+    if (!words.length) return html;
+    const pattern = words.map((w) => esc(w).replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|");
+    return html.replace(new RegExp(pattern, "gi"), (m) => `<mark>${m}</mark>`);
+  }
+
+  function renderChips() {
+    const counts = {};
+    for (const it of items) counts[it.topic] = (counts[it.topic] || 0) + 1;
+    const chips = [{ id: "", label: "すべて", n: items.length }, ...D.topics.filter((t) => counts[t.id]).map((t) => ({ ...t, n: counts[t.id] }))];
+    $("chips").innerHTML = chips
+      .map((c) => `<button class="chip" type="button" data-topic="${esc(c.id)}" aria-pressed="${state.topic === c.id}">${esc(c.label)}<small>${c.n}</small></button>`)
+      .join("");
+  }
+
+  function render() {
+    const words = norm(state.q).split(/\s+/).filter(Boolean);
+    const matched = items.filter(
+      (it) => (!state.topic || it.topic === state.topic) && (!state.source || it.source === state.source) && words.every((w) => it.hay.includes(w)),
+    );
+    const perMonth = {};
+    for (const it of matched) perMonth[it.month] = (perMonth[it.month] || 0) + 1;
+    // 今の月に当たる記事がなければ、当たる記事のある一番新しい月へ移る
+    if (!state.month || (!perMonth[state.month] && matched.length)) state.month = MONTHS.find((m) => perMonth[m]) || MONTHS[0] || "";
+    const shown = matched.filter((it) => it.month === state.month);
+
+    $("months").innerHTML = MONTHS.map(
+      (m) => `<button class="month" type="button" data-month="${m}" aria-current="${m === state.month}" ${perMonth[m] ? "" : "disabled"}>${esc(monthLabel(m))}<small>${perMonth[m] || 0}</small></button>`,
+    ).join("");
+    $("months").hidden = MONTHS.length < 2;
+    $("mname").textContent = state.month ? monthLabel(state.month) : "";
+    $("mcount").textContent = `${shown.length}本`;
+
+    const groups = [];
+    for (const it of shown) {
+      const label = dayLabel(it.sentAt);
+      if (!groups.length || groups.at(-1).label !== label) groups.push({ label, items: [] });
+      groups.at(-1).items.push(it);
+    }
+    $("list").innerHTML = shown.length
+      ? groups
+          .map(
+            (g) => `<h2>${esc(g.label)}</h2>` +
+              g.items
+                .map(
+                  (it) => `<article>
+  <h3><a href="${esc(it.url)}" target="_blank" rel="noopener">${highlight(it.headline, words)}</a></h3>
+  <p>${highlight(it.summary, words)}</p>
+  <div class="meta"><span class="topic">${esc(it.topicLabel)}</span><button class="src" type="button" data-source="${esc(it.source)}" title="このソースだけ表示">${highlight(it.source, words)}</button><span>${esc(it.edition)} ${esc(it.number)}</span></div>
+</article>`,
+                )
+                .join(""),
+          )
+          .join("")
+      : `<div class="empty">${state.q ? `「${esc(state.q)}」に当たる記事はありません` : "この条件の記事はありません"}<br><button type="button" id="emptyReset">絞り込みを解除</button></div>`;
+
+    // 前後の月（絞り込み中は、当たる記事のある月だけをたどる）
+    const reachable = MONTHS.filter((m) => perMonth[m]);
+    const at = reachable.indexOf(state.month);
+    const newer = at > 0 ? reachable[at - 1] : "";
+    const older = at >= 0 && at < reachable.length - 1 ? reachable[at + 1] : "";
+    Object.assign($("newer"), { disabled: !newer, textContent: newer ? `‹ ${shortMonth(newer)}` : "" });
+    Object.assign($("older"), { disabled: !older, textContent: older ? `${shortMonth(older)} ›` : "" });
+    $("newer").dataset.month = newer;
+    $("older").dataset.month = older;
+
+    const filtered = state.q || state.topic || state.source;
+    const parts = [state.source && `ソース: ${state.source}`].filter(Boolean);
+    $("count").textContent = filtered ? `全期間で${matched.length}本が当たりました${parts.length ? `（${parts.join("、")}）` : ""}` : `新しい順に${items.length}本`;
+    $("reset").hidden = !filtered;
+    $("clear").hidden = !state.q;
+    for (const b of document.querySelectorAll(".chip")) b.setAttribute("aria-pressed", String(b.dataset.topic === state.topic));
+  }
+
+  function goMonth(m, scroll) {
+    if (!m) return;
+    state.month = m;
+    try { history.replaceState(null, "", `#m-${m}`); } catch {}
+    render();
+    if (scroll) {
+      // 上に貼りついた検索欄の下に、月の見出しが来るようにする
+      const top = $("mname").getBoundingClientRect().top + scrollY - document.querySelector(".bar").offsetHeight - 12;
+      scrollTo({ top: Math.max(0, top) });
+    }
+  }
+
+  function resetAll() {
+    Object.assign(state, { q: "", topic: "", source: "" });  // 月はそのまま
+    $("q").value = "";
+    render();
+  }
+
+  $("total").textContent = items.length;
+  $("foot").textContent = D.note;
+  renderChips();
+  const fromHash = () => { const m = location.hash.match(/^#m-(\d{4}-\d{2})$/); return m && MONTHS.includes(m[1]) ? m[1] : ""; };
+  state.month = fromHash();
+  render();
+  addEventListener("hashchange", () => { const m = fromHash(); if (m) { state.month = m; render(); } });
+  $("months").addEventListener("click", (e) => { const b = e.target.closest(".month"); if (b && !b.disabled) goMonth(b.dataset.month, false); });
+  for (const id of ["newer", "older"]) $(id).addEventListener("click", (e) => goMonth(e.currentTarget.dataset.month, true));
+
+  $("q").addEventListener("input", (e) => { state.q = e.target.value; render(); });
+  $("clear").addEventListener("click", () => { state.q = ""; $("q").value = ""; render(); $("q").focus(); });
+  $("chips").addEventListener("click", (e) => {
+    const b = e.target.closest(".chip");
+    if (!b) return;
+    state.topic = b.dataset.topic;
+    render();
+  });
+  $("list").addEventListener("click", (e) => {
+    const s = e.target.closest(".src");
+    if (s) { state.source = state.source === s.dataset.source ? "" : s.dataset.source; render(); window.scrollTo({ top: 0 }); }
+    if (e.target.id === "emptyReset") resetAll();
+  });
+  $("reset").addEventListener("click", resetAll);
+  addEventListener("keydown", (e) => {
+    if (e.key === "/" && document.activeElement !== $("q")) { e.preventDefault(); $("q").focus(); }
+  });
+}
+</script>
+</body>
+</html>
