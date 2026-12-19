@@ -1,4 +1,6 @@
-import { writeFile } from "node:fs/promises";
+import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
+import { dirname } from "node:path";
+import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { mapLimit } from "./concurrency.js";
 import { discordTargetFrom, loadEnv, loadFeederConfig } from "./config.js";
@@ -15,6 +17,7 @@ import {
   type ReactedMessage,
 } from "./discord.js";
 import { editionFor } from "./edition.js";
+import { renderFavoritesPage } from "./favorites.js";
 import { favoriteSources, feedWeights, NUMBER_EMOJIS, numberEmojis, reactedNumbers } from "./feedback.js";
 import { DISLIKE_PROMPT, type FormatInput, formatAltText, formatDigest, formatEmpty, formatLinks, orderItems } from "./format.js";
 import { ChatClient } from "./llm.js";
@@ -32,12 +35,12 @@ import { stripHtml, truncate } from "./text.js";
  * 1. Miniflux から前回以降の新着を取り、feeder DB に保存する（タイトルや URL がルールに当たった記事は除外の印を付ける）
  * 2. まだ採点していない記事を LLM で採点する
  * 3. 過去の配信に付いた「良い／いまいち」のリアクションを読み、フィードごとの重みを計算する。
- *    「良い」が付いた記事には Miniflux のスターを付け、あとで見返せるようにする
+ *    「良い」が付いた記事には Miniflux のスターを付け、一覧ページ（お気に入り）を書き出す
  * 4. 配信していない記事から上位とひとこと枠を選び、新聞風の画像と番号付きリンクを Discord に送る（掲載する記事がなければ送らない）
  *    Bot で送るときは、番号のリアクションを付けてフィードバックを受け付ける
  * 5. 今回検討した記事に配信済みの印を付ける（採点に失敗した記事は次回に回す）
  */
-async function run(options: { dryRun: boolean; imageOut?: string }): Promise<void> {
+async function run(options: { dryRun: boolean; imageOut?: string; favoritesOut?: string }): Promise<void> {
   const env = loadEnv();
   const discord = discordTargetFrom(env);
   const config = await loadFeederConfig(env.FEEDER_CONFIG);
@@ -103,6 +106,25 @@ async function run(options: { dryRun: boolean; imageOut?: string }): Promise<voi
         await starLikedEntries(db, miniflux, options.dryRun);
       } catch (error) {
         log(`スターを付けられませんでした（次回また試します）: ${errorMessage(error)}`);
+      }
+    }
+    // 「良い」が付いた記事の一覧ページ。dry-run では --favorites-out を指定したときだけ書く
+    const favoritesOut = options.favoritesOut ?? (options.dryRun ? undefined : config.favorites.outputPath);
+    if (feedbackOn && config.favorites.enabled && favoritesOut) {
+      try {
+        const rows = await db.likedEntries();
+        const template = await readFile(FAVORITES_TEMPLATE, "utf8");
+        const html = renderFavoritesPage(template, {
+          title: config.title,
+          rows,
+          topics: config.topics,
+          sourceNames: config.sourceNames,
+          generatedAt: now,
+        });
+        await writeAtomically(favoritesOut, html);
+        log(`お気に入りページを ${favoritesOut} に書きました（${rows.length}件）`);
+      } catch (error) {
+        log(`お気に入りページを書けませんでした: ${errorMessage(error)}`);
       }
     }
     const feedbackStats = config.feedback.enabled ? await db.feedFeedback(config.feedback.windowDays) : [];
@@ -260,6 +282,17 @@ async function starLikedEntries(db: FeederDb, miniflux: MinifluxClient, dryRun: 
   );
 }
 
+/** お気に入りページのひな形。src/ と dist/ のどちらから動かしても、リポジトリ直下の templates/ を指す */
+const FAVORITES_TEMPLATE = fileURLToPath(new URL("../templates/favorites.html", import.meta.url));
+
+/** 書きかけのファイルを配信しないよう、別名で書いてから置き換える */
+async function writeAtomically(path: string, content: string): Promise<void> {
+  await mkdir(dirname(path), { recursive: true });
+  const temporary = `${path}.tmp`;
+  await writeFile(temporary, content);
+  await rename(temporary, path);
+}
+
 function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
@@ -273,10 +306,12 @@ const { values } = parseArgs({
     "dry-run": { type: "boolean", default: false },
     /** dry-run のときに、ダイジェスト画像をこのパスに保存する */
     "image-out": { type: "string" },
+    /** お気に入りページをこのパスに書く（dry-run でも書く） */
+    "favorites-out": { type: "string" },
   },
 });
 
-run({ dryRun: values["dry-run"] ?? false, imageOut: values["image-out"] }).catch((error: unknown) => {
+run({ dryRun: values["dry-run"] ?? false, imageOut: values["image-out"], favoritesOut: values["favorites-out"] }).catch((error: unknown) => {
   console.error(error);
   process.exitCode = 1;
 });

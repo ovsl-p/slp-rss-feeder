@@ -1,4 +1,6 @@
 import pg from "pg";
+import type { EditionName } from "./edition.js";
+import type { FavoriteRow } from "./favorites.js";
 import type { Score } from "./scoring.js";
 import type { Candidate, DigestSlot, RecentItem } from "./select.js";
 
@@ -307,6 +309,40 @@ export class FeederDb {
   }
 
   /** 指定日数以内の配信について、フィードごとに「良い／いまいち」を数える */
+  /** 「良い」が付いた記事。同じ記事が複数の配信に載っていたら、最初の配信を使う */
+  async likedEntries(): Promise<FavoriteRow[]> {
+    const { rows } = await this.pool.query<{
+      entry_id: string;
+      headline: string;
+      summary: string | null;
+      topic: string | null;
+      source: string;
+      url: string;
+      edition: string;
+      sent_at: Date;
+      number: number;
+    }>(
+      `SELECT DISTINCT ON (e.entry_id) e.entry_id, e.headline, e.summary, e.topic, e.source, e.url,
+              d.edition, d.sent_at, di.number
+       FROM digest_items di
+       JOIN digests d ON d.id = di.digest_id
+       JOIN entries e ON e.entry_id = di.entry_id
+       WHERE di.liked AND e.headline IS NOT NULL
+       ORDER BY e.entry_id, d.sent_at`,
+    );
+    return rows.map((r) => ({
+      entryId: Number(r.entry_id),
+      headline: r.headline,
+      summary: r.summary,
+      topic: r.topic,
+      source: r.source,
+      url: r.url,
+      edition: r.edition as EditionName,
+      sentAt: r.sent_at,
+      number: r.number,
+    }));
+  }
+
   async feedFeedback(days: number): Promise<FeedFeedback[]> {
     const { rows } = await this.pool.query<{ feed_id: string; source: string | null; likes: string; dislikes: string }>(
       `SELECT di.feed_id, max(e.source) AS source,

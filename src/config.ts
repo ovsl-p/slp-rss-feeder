@@ -97,6 +97,14 @@ export const FeederConfigSchema = z.object({
       llm: z.boolean().default(true),
     })
     .prefault({}),
+  /** 「良い」が付いた記事の一覧ページ。Bot で送るときだけ作る */
+  favorites: z
+    .object({
+      enabled: z.boolean().default(true),
+      /** 書き出す HTML ファイル。Tailscale Serve などでこのファイルを配信する */
+      outputPath: z.string().min(1).default("public/favorites/index.html"),
+    })
+    .prefault({}),
   rules: z
     .object({
       /** タイトルがこの正規表現に当たる記事は、採点せずに除外する */
