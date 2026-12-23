@@ -119,7 +119,6 @@ async function run(options: { dryRun: boolean; imageOut?: string; favoritesOut?:
           rows,
           topics: config.topics,
           sourceNames: config.sourceNames,
-          generatedAt: now,
         });
         await writeAtomically(favoritesOut, html);
         log(`お気に入りページを ${favoritesOut} に書きました（${rows.length}件）`);

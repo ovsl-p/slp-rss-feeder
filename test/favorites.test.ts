@@ -16,7 +16,6 @@ function row(entryId: number, sentAt: string, number: number, overrides: Partial
     topic: "ai",
     source: "Zennの「大規模言語モデル」のフィード",
     url: `https://example.com/${entryId}`,
-    edition: "朝刊",
     sentAt: new Date(sentAt),
     number,
     ...overrides,
@@ -29,7 +28,7 @@ function dataOf(html: string) {
   return JSON.parse(match![1]!);
 }
 
-const base = { title: "ovsl press", topics, sourceNames: { "Zennの「大規模言語モデル」のフィード": "Zenn LLM" }, generatedAt: new Date("2026-12-18T22:20:00Z") };
+const base = { title: "ovsl press", topics, sourceNames: { "Zennの「大規模言語モデル」のフィード": "Zenn LLM" } };
 
 describe("renderFavoritesPage", () => {
   it("配信の新しい順、同じ配信の中は番号順に並べる", () => {
@@ -40,9 +39,17 @@ describe("renderFavoritesPage", () => {
     expect(dataOf(html).items.map((i: { headline: string }) => i.headline)).toEqual(["見出し3", "見出し2", "見出し1"]);
   });
 
-  it("ソースの呼び名、話題の名前、丸数字の番号に変える", () => {
+  it("ソースの呼び名と話題の名前に変える", () => {
     const [item] = dataOf(renderFavoritesPage(template, { ...base, rows: [row(1, "2026-12-17T22:20:00Z", 7)] })).items;
-    expect(item).toMatchObject({ source: "Zenn LLM", topic: "ai", topicLabel: "AI・LLM", number: "⑦", edition: "朝刊", summary: "要約1" });
+    expect(item).toEqual({
+      headline: "見出し1",
+      summary: "要約1",
+      source: "Zenn LLM",
+      topic: "ai",
+      topicLabel: "AI・LLM",
+      url: "https://example.com/1",
+      sentAt: "2026-12-17T22:20:00.000Z",
+    });
   });
 
   it("話題がない・設定にない記事は「その他」にする", () => {
@@ -69,6 +76,5 @@ describe("renderFavoritesPage", () => {
     const html = renderFavoritesPage(template, { ...base, title: "A&B", rows: [] });
     expect(html).toContain("<title>A&amp;B のお気に入り</title>");
     expect(html).not.toMatch(/__TITLE__|__DATA__/);
-    expect(dataOf(html).note).toContain("12月19日（土） 7:20 更新");
   });
 });
