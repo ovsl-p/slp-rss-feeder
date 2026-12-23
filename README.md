@@ -37,7 +37,7 @@ sudo tailscale serve --bg 8080
 sudo tailscale serve --bg --https=8443 --set-path=/favorites /home/feeder/slp-rss-feeder/public/favorites
 ```
 
-開くのは `https://<マシン名>.<tailnet>.ts.net:8443/favorites/` です。見出し・要約・ソースでの検索、話題での絞り込み、月ごとの切り替えができます。
+開くのは `https://<マシン名>.<tailnet>.ts.net:8443/favorites/` です。見出し・要約・ソースでの検索、話題での絞り込み、月ごとの切り替えができます。絞り込みの条件は URL に残るので、そのままブックマークや共有ができます。
 
 別の compose で動くコンテナ（Hermes Agent など）から Miniflux の API を使うときは、そのコンテナも `shared` ネットワークに入れ、`http://miniflux:8080` を呼びます。PostgreSQL は `shared` に入れていないので、そちらからは届きません。
 

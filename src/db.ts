@@ -1,5 +1,4 @@
 import pg from "pg";
-import type { EditionName } from "./edition.js";
 import type { FavoriteRow } from "./favorites.js";
 import type { Score } from "./scoring.js";
 import type { Candidate, DigestSlot, RecentItem } from "./select.js";
@@ -318,12 +317,11 @@ export class FeederDb {
       topic: string | null;
       source: string;
       url: string;
-      edition: string;
       sent_at: Date;
       number: number;
     }>(
       `SELECT DISTINCT ON (e.entry_id) e.entry_id, e.headline, e.summary, e.topic, e.source, e.url,
-              d.edition, d.sent_at, di.number
+              d.sent_at, di.number
        FROM digest_items di
        JOIN digests d ON d.id = di.digest_id
        JOIN entries e ON e.entry_id = di.entry_id
@@ -337,7 +335,6 @@ export class FeederDb {
       topic: r.topic,
       source: r.source,
       url: r.url,
-      edition: r.edition as EditionName,
       sentAt: r.sent_at,
       number: r.number,
     }));
